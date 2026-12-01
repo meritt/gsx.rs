@@ -609,7 +609,7 @@ def verify_public(repo, repo_id, source, version, tag, directory, release_id=Non
     predicate = statement["predicate"]
     require(predicate.get("databaseId") == str(published_id) and predicate.get("tag") == ref
             and predicate.get("repository") == repo
-            and predicate.get("releaseId") == predicate.get("repositoryId") == str(repo_id),
+            and predicate.get("packageId") == predicate.get("repositoryId") == str(repo_id),
             "GitHub attestation covers a different release")
     assets = release_assets(repo, published_id, version)
     selection, digests = verify_downloaded(repo, repo_id, source, version, tag, assets, directory)
