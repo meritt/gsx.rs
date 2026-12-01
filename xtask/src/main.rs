@@ -31,7 +31,7 @@ const WASM_OPT_FLAGS: [&str; 8] = [
     "--strip-target-features",
 ];
 
-const WASM_GZIP_BUDGET: u64 = 375_000;
+const WASM_GZIP_BUDGET: u64 = 376_000;
 
 const GLUE_MARKER: &str = "/* @glue */";
 

@@ -9,6 +9,13 @@ use crate::syntax::tokenizer::{Markers, NO_MARKERS, Tokenizer};
 
 static MARKERS: Markers = Markers::new(b"$|+=:!&*<HW[\\]_`hw~");
 
+pub(crate) fn unmarked_data(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && !bytes.starts_with(b" ")
+        && !bytes.ends_with(b" ")
+        && !bytes.iter().any(|&byte| MARKERS.contains(byte) || matches!(byte, b'@' | b'\t' | b'\n'))
+}
+
 pub fn start(tokenizer: &mut Tokenizer) -> State {
     tokenizer.tokenize_state.markers = &MARKERS;
     tokenizer.attempt(State::Next(StateName::TextBefore), State::Next(StateName::TextBefore));

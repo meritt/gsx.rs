@@ -48,6 +48,20 @@ pub fn subtokenize(events: &mut Vec<Event>, parse_state: &ParseState, filter: Op
             debug_assert_eq!(event.kind, Kind::Enter);
 
             if link.previous().is_none() && filter.is_none_or(|filter| link.content == *filter) {
+                let end = events[index + 1].point;
+                if link.content == Content::Text
+                    && event.name == Name::Data
+                    && link.next().is_none()
+                    && event.point.vs == 0
+                    && end.vs == 0
+                    && crate::syntax::construct::text::unmarked_data(
+                        &parse_state.bytes[event.point.index as usize..end.index as usize],
+                    )
+                {
+                    events[index].link = None;
+                    index += 2;
+                    continue;
+                }
                 let mut link_index = Some(index);
                 let mut tokenizer = Tokenizer::new(event.point, parse_state);
                 debug_assert!(!matches!(link.content, Content::Flow), "cannot use flow as subcontent yet");

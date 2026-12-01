@@ -186,24 +186,26 @@ pub fn cap<'a>(
 }
 
 pub fn offsets(form: &EntityForm, text: &str, styled: Vec<Styled>) -> Vec<Entity> {
-    let mut positions: Vec<usize> = styled.iter().flat_map(|entity| [entity.span.start, entity.span.end]).collect();
-    crate::order::sort_by_key(&mut positions, |&position| position as u64);
-    positions.dedup();
-    let (mut byte, mut unit) = (0, 0usize);
-    let units: Vec<usize> = positions
-        .iter()
-        .map(|&to| {
-            unit += match form.offsets {
-                Offsets::Utf8 => to - byte,
-                Offsets::Utf16 => text[byte..to].encode_utf16().count(),
-            };
-            byte = to;
-            unit
-        })
-        .collect();
+    let utf16 = (form.offsets == Offsets::Utf16).then(|| {
+        let mut positions: Vec<usize> = styled.iter().flat_map(|entity| [entity.span.start, entity.span.end]).collect();
+        crate::order::sort_by_key(&mut positions, |&position| position as u64);
+        positions.dedup();
+        let (mut byte, mut unit) = (0, 0usize);
+        let units: Vec<usize> = positions
+            .iter()
+            .map(|&to| {
+                unit += text[byte..to].encode_utf16().count();
+                byte = to;
+                unit
+            })
+            .collect();
+        (positions, units)
+    });
     let offset = |at: usize| {
-        let index = positions.binary_search(&at).expect("every boundary is mapped");
-        u32::try_from(units[index]).unwrap_or(u32::MAX)
+        let unit = utf16
+            .as_ref()
+            .map_or(at, |(positions, units)| units[positions.binary_search(&at).expect("every boundary is mapped")]);
+        u32::try_from(unit).unwrap_or(u32::MAX)
     };
     styled
         .into_iter()

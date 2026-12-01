@@ -397,6 +397,37 @@ impl<'a> Outline<'a> {
         built
     }
 
+    pub fn index_tail(&mut self) -> Option<std::ops::Range<usize>> {
+        let flow = self.flows.len().checked_sub(1)?;
+        let (first, last) = self.flows[flow];
+        let index = last.checked_sub(1)?;
+        if self.leaves[index].atomic {
+            return None;
+        }
+        let text = self.leaves[index].text;
+        let anchored = first != index || text.len() > CHUNK;
+        let start = if anchored {
+            let from = text.len().saturating_sub(CHUNK);
+            from + text.as_bytes()[from..].iter().rposition(|&byte| byte == b' ')?
+        } else {
+            0
+        };
+        self.built.get_mut().flows = flow;
+        self.flows[flow].0 = index;
+        self.leaves[index].text = &text[start..];
+        let count = self.units();
+        self.leaves[index].text = text;
+        let built = self.built.get_mut();
+        for segment in &mut built.segments {
+            segment.offset += start as u32;
+        }
+        let mut keep = count.saturating_sub(2)..count;
+        while anchored && !keep.is_empty() && built.effective[keep.start] == 0 {
+            keep.start += 1;
+        }
+        Some(keep)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.built(|built| !built.segments.is_empty()).segments.is_empty()
     }

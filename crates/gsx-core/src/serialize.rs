@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::document::{Align, Document, Kind, Media, Node, Provenance, Range, parse};
 use crate::syntax::{CharKind, classify};
 
@@ -694,13 +696,13 @@ fn same(expected: &[Node], actual: &[Node]) -> bool {
                     && left.provenance == Provenance::Authored
                     && right.provenance == Provenance::Authored
                 {
-                    let mut left_text = left_value.clone();
+                    let mut left_text = Cow::Borrowed(left_value.as_str());
                     while let Some(next) = expected.next_if(|next| authored_text(next)) {
-                        left_text.push_str(text_value(next));
+                        left_text.to_mut().push_str(text_value(next));
                     }
-                    let mut right_text = right_value.clone();
+                    let mut right_text = Cow::Borrowed(right_value.as_str());
                     while let Some(next) = actual.next_if(|next| authored_text(next)) {
-                        right_text.push_str(text_value(next));
+                        right_text.to_mut().push_str(text_value(next));
                     }
                     if left_text != right_text {
                         return false;

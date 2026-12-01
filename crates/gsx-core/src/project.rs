@@ -956,7 +956,7 @@ impl Request<'_, '_> {
     fn outcome<'o>(
         &self,
         full: Rendered,
-        outline: &dyn Fn() -> Outline<'o>,
+        make_outline: &dyn Fn() -> Outline<'o>,
         bounded: bool,
         draw: &dyn Fn(Option<&Cut>) -> Rendered,
     ) -> Outcome {
@@ -972,53 +972,69 @@ impl Request<'_, '_> {
             .filter_map(|(limit, value)| limit.cap().map(|maximum| (limit, value, maximum)))
             .reduce(|worst, item| if load(item.1, item.2) > load(worst.1, worst.2) { item } else { worst })
             .expect("an overflowing field has a limited measurement");
-        let outline = outline();
-        if outline.is_empty() {
-            return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
-        }
-        let least = limits.iter().filter_map(|limit| limit.cap()).min().unwrap_or(maximum);
-        let bound = bounded.then(|| outline.upper(least)).flatten();
-        let upper = bound.unwrap_or_else(|| outline.units() - 1);
-        let load_values = |values: &[u64]| {
-            limits
-                .iter()
-                .zip(values)
-                .filter_map(|(limit, &value)| limit.cap().map(|maximum| load(value, maximum)))
-                .fold(0.0, f64::max)
+        let probe = |cut: &Cut| {
+            let rendered = draw(Some(cut));
+            let values = self.bounded(&limits, &rendered);
+            (rendered, values)
         };
-        let mut probes: HashMap<(u32, usize), (bool, f64)> = HashMap::new();
-        let mut best: Option<(usize, (u32, usize), Probe)> = None;
+        let mut outline = make_outline();
         let mode = self.options.search.unwrap_or(self.target.search);
-        let start = bound.map(|upper| outline.share(1.0 / load_values(&values), upper));
-        let keep = fit::search(
-            mode,
-            upper,
-            start,
-            |keep| outline.clean(keep),
-            |keep| {
-                let cut = outline.cut(keep, self.spec.truncation);
-                *probes.entry(cut.key()).or_insert_with(|| {
-                    let rendered = draw(Some(&cut));
-                    let values = self.bounded(&limits, &rendered);
-                    let (fit, load) = (fits(&values), load_values(&values));
-                    if fit && best.as_ref().is_none_or(|(kept, ..)| keep > *kept) {
-                        best = Some((keep, cut.key(), (rendered, values)));
+        let (cut, (rendered, mut fitted)) = 'search: {
+            if mode == Search::Monotone
+                && value.saturating_sub(maximum as u64) == 1
+                && let Some(tail) = outline.index_tail()
+            {
+                for keep in tail.rev() {
+                    let cut = outline.cut(keep, self.spec.truncation);
+                    let candidate = probe(&cut);
+                    if fits(&candidate.1) {
+                        break 'search (cut, candidate);
                     }
-                    (fit, load)
-                })
-            },
-        );
-        let Some(keep) = keep else {
-            return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
-        };
-        let cut = outline.cut(keep, self.spec.truncation);
-        let (rendered, mut fitted) = match best {
-            Some((_, key, probe)) if key == cut.key() => probe,
-            _ => {
-                let rendered = draw(Some(&cut));
-                let values = self.bounded(&limits, &rendered);
-                (rendered, values)
+                }
+                outline = make_outline();
             }
+            if outline.is_empty() {
+                return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
+            }
+            let least = limits.iter().filter_map(|limit| limit.cap()).min().unwrap_or(maximum);
+            let bound = bounded.then(|| outline.upper(least)).flatten();
+            let upper = bound.unwrap_or_else(|| outline.units() - 1);
+            let load_values = |values: &[u64]| {
+                limits
+                    .iter()
+                    .zip(values)
+                    .filter_map(|(limit, &value)| limit.cap().map(|maximum| load(value, maximum)))
+                    .fold(0.0, f64::max)
+            };
+            let mut probes: HashMap<(u32, usize), (bool, f64)> = HashMap::new();
+            let mut best: Option<(usize, (u32, usize), Probe)> = None;
+            let start = bound.map(|upper| outline.share(1.0 / load_values(&values), upper));
+            let keep = fit::search(
+                mode,
+                upper,
+                start,
+                |keep| outline.clean(keep),
+                |keep| {
+                    let cut = outline.cut(keep, self.spec.truncation);
+                    *probes.entry(cut.key()).or_insert_with(|| {
+                        let (rendered, values) = probe(&cut);
+                        let (fit, load) = (fits(&values), load_values(&values));
+                        if fit && best.as_ref().is_none_or(|(kept, ..)| keep > *kept) {
+                            best = Some((keep, cut.key(), (rendered, values)));
+                        }
+                        (fit, load)
+                    })
+                },
+            );
+            let Some(keep) = keep else {
+                return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
+            };
+            let cut = outline.cut(keep, self.spec.truncation);
+            let chosen = match best {
+                Some((_, key, probe)) if key == cut.key() => probe,
+                _ => probe(&cut),
+            };
+            (cut, chosen)
         };
         for (limit, value) in limits.iter().zip(&mut fitted) {
             if !limit.binds() {
@@ -1140,10 +1156,10 @@ pub fn project(document: &Document, target: &'static Target, facts: &Facts) -> P
 pub fn project_with(document: &Document, target: &'static Target, facts: &Facts, options: &Options) -> Projection {
     let children = document.children();
     let title = target.fields(facts).find_map(|spec| match spec.source {
-        Source::Title { fact } => Some(fact),
+        Source::Title { fact } => Some((spec, fact)),
         Source::Body => None,
     });
-    let explicit = title.and_then(|fact| if fact { facts.title } else { None });
+    let explicit = title.and_then(|(_, fact)| if fact { facts.title } else { None });
     let leading = children
         .first()
         .filter(|node| title.is_some() && explicit.is_none() && matches!(node.kind, Kind::Heading { .. }));
@@ -1159,15 +1175,17 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
         rendered
     };
     let titled = leading.filter(|heading| !draw_heading(heading, FieldName::Title, [0; 2], None).text.is_empty());
-    let removable = title.is_some() && titled.is_none() && explicit.is_none();
-    let removed = removable
-        && target.fields(facts).find(|spec| matches!(spec.source, Source::Title { .. })).is_some_and(|spec| {
-            let request = Request { target, spec, facts, options, spent: [0; 2] };
-            let blocks = render(target, facts, spec.name, [0; 2], None, false, |context| {
-                (target.renderer.blocks)(context, body);
-            });
-            request.fits(&Rendered::text(first_line(&blocks.unprefixed())))
+    let (mut title_line, removed) = if let Some((spec, _)) = title.filter(|_| titled.is_none() && explicit.is_none()) {
+        let request = Request { target, spec, facts, options, spent: [0; 2] };
+        let blocks = render(target, facts, spec.name, [0; 2], None, false, |context| {
+            (target.renderer.blocks)(context, body);
         });
+        let line = Rendered::text(first_line(&blocks.unprefixed()));
+        let fits = request.fits(&line);
+        (line.text, fits)
+    } else {
+        (String::new(), false)
+    };
     let draw_body = |field, spent, cut: Option<&Cut>, origins| {
         let spent = if removed { [0; 2] } else { spent };
         let mut rendered = render(target, facts, field, spent, cut, origins, |context| {
@@ -1337,12 +1355,7 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
                 })
             }
             (Source::Title { .. }, None, None) => {
-                let source = first_line(
-                    &render(target, facts, spec.name, spent, None, false, |context| {
-                        (target.renderer.blocks)(context, body);
-                    })
-                    .unprefixed(),
-                );
+                let source = std::mem::take(&mut title_line);
                 let enclosing = body.iter().find(|node| node.media_ids().is_none()).map(|node| node.range);
                 let outline = || {
                     enclosing.map_or_else(|| Outline::of_text(&source), |range| Outline::of_text_within(&source, range))
@@ -1527,11 +1540,12 @@ fn threaded_parts(
             };
             (Some(field), measurements)
         };
-        let mut mapping = vec![None; items.len()];
+        let candidates = if index == 0 || !media.is_empty() { items } else { &[] };
+        let mut mapping = vec![None; candidates.len()];
         let mut attached = vec![];
         let mut marked = false;
         let spoiler_ranges = split.media_ranges.get(index);
-        for (old, item) in items.iter().enumerate() {
+        for (old, item) in candidates.iter().enumerate() {
             let id = item.reference.strip_prefix("media:");
             let reference = id.and_then(|id| media.iter().position(|placed| placed == id));
             if reference.is_some() || (index == 0 && !id.is_some_and(|id| placed.contains(id))) {
@@ -1547,11 +1561,13 @@ fn threaded_parts(
                 attached.push(item.clone());
             }
         }
-        for measurement in measurements {
-            if let (Some(old), None) = (measurement.item, measurement.block)
-                && let Some(mapped) = mapping.get(old).copied().flatten()
-            {
-                measured.push(Measurement { item: Some(mapped), ..*measurement });
+        if !attached.is_empty() {
+            for measurement in measurements {
+                if let (Some(old), None) = (measurement.item, measurement.block)
+                    && let Some(mapped) = mapping.get(old).copied().flatten()
+                {
+                    measured.push(Measurement { item: Some(mapped), ..*measurement });
+                }
             }
         }
         if marked {

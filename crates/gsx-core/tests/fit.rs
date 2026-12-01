@@ -142,6 +142,18 @@ const FIT_SIZES: [usize; 4] = [5_000, 10_000, 20_000, 40_000];
 const FIT_SEARCHES: [Search; 2] = [Search::Monotone, Search::Exhaustive];
 
 #[test]
+fn one_over_the_limit_drops_the_whole_final_hashtag() {
+    let document = parse(&format!("p #{}", "x".repeat(45)), &[]).unwrap();
+    let target = target("facebook-plain").unwrap();
+    for search in FIT_SEARCHES {
+        let options = Options { search: Some(search), maximum: Some(47) };
+        let result = project_with(&document, target, &Facts::default(), &options);
+        assert_eq!(result.field(FieldName::Text).unwrap().text, "p…");
+        assert_eq!(result.changes[0].range, Some(Range { start: 1, end: 48 }));
+    }
+}
+
+#[test]
 fn fitting_keeps_a_leading_bare_link_that_is_shorter_than_its_parts() {
     let document = parse("1. [https://example.com](https://example.com) ~~gone~~", &[]).unwrap();
     let target = target("discord-markdown").unwrap();

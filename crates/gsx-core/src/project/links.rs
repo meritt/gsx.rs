@@ -79,6 +79,9 @@ pub fn bare_urls(text: &str, x: bool, mastodon: bool) -> Vec<Range<usize>> {
 }
 
 pub fn mastodon_entities(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+    if !text.contains("://") && !text.contains('@') && !text.contains('＠') {
+        return (vec![], vec![]);
+    }
     let units = Units::new(text);
     let urls = mastodon::urls(&units.units).into_iter().filter_map(|range| units.bytes(range)).collect();
     let elided = mastodon::mentions(&units.units)
