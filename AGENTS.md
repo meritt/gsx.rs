@@ -18,7 +18,7 @@ Repository workflow for `gsx/1`. [Architecture](docs/architecture.md) defines mo
 | Path | Contents |
 | --- | --- |
 | `crates/`, `packages/`, `Package.swift` | [Core and bindings](docs/architecture.md) |
-| `xtask/` | Builds, corpus generation, replay, release sets and benchmarks |
+| `xtask/` | Builds, corpus generation, replay and benchmarks |
 | `schema/` | Wire JSON Schema |
 | `testdata/corpus/` | Generated acceptance results |
 | `testdata/bench/` | Benchmark inputs and recorded measurements |
@@ -51,11 +51,14 @@ cargo deny --locked --manifest-path fuzz/Cargo.toml check
 cargo test --workspace --locked
 cargo package -p gsx-core --locked
 cargo +nightly-2026-11-10 miri test -p gsx-ffi --lib --locked
+actionlint
+zizmor --offline .github/workflows
+shellcheck .github/ci/*.sh
 ```
 
-[CI](.github/workflows/ci.yml) checks the PR merge tree or the integrated main commit. Retargeting a PR to main checks the new merge tree. Metadata-only edits have a separate concurrency group and skip the check jobs. `Verdict` requires the workspace, policy and selected package checks to succeed. An unavailable comparison base or an unknown change selects all consumers. C ABI changes select Miri. A failed or unexpectedly skipped selected job fails Verdict. Changes to Python package metadata select Python and npm because the npm inventory reads the shared license expression. The Cargo cache holds registry downloads scoped to the runner, targets, toolchain and lockfiles. Dependency policy fetches one advisory snapshot for both audits.
+[CI](.github/workflows/ci.yml) runs every job on each PR and on each main push that changes more than `docs/` and Markdown files. A job blocks only when the commit alone determines its result. Checks that depend on time or chance, fuzzing and the advisory audit, run in [Weekly](.github/workflows/weekly.yml).
 
-Core changes and uncertain comparisons select `Native` for `cargo test-scaling` on PRs. Every main push runs all checks except `Instructions`, without change selection, and assembles the `release-set` that a tag publishes. Keep PR and main CI within 600 seconds, including dispatch and queues.
+Keep CI within 10 minutes, including queues. Job timeouts stop hung jobs and are not the budget.
 
 ## Corpus
 
@@ -96,7 +99,7 @@ cargo +nightly-2026-11-10 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -
 cargo +nightly-2026-11-10 fuzz run project fuzz/corpus/project fuzz/seeds/project -- -dict=fuzz/gsx.dict -max_total_time=60
 ```
 
-Benchmarks write JSON and Markdown under `testdata/bench/baseline/`, identified by commit and runtime. PR CI compares instruction counts with the base commit using Valgrind and a `gungraun-runner` matching `Cargo.lock`. Growth above 1% appears as a warning in the job summary. Tool errors fail the job. CI fuzz jobs run each target for 60 seconds with `fuzz/Cargo.lock` locked. New inputs go to the ignored `fuzz/corpus/`. The tracked seeds in `fuzz/seeds/` and the dictionary `fuzz/gsx.dict` start the fuzzers on `::time` formats, math, media figures and groups, thread facts, long paragraphs, blank line runs and nested containers. Each project seed is a fact header in the `arbitrary` layout of the target's `Input` followed by a parse seed. Run `node fuzz/seeds.mjs` after changing `fuzz/seeds/parse/` or `Input`.
+Benchmarks write JSON and Markdown under `testdata/bench/baseline/`, identified by commit and runtime. Instruction counts need Valgrind and a `gungraun-runner` matching `Cargo.lock`. Weekly fuzzing runs each target for 15 minutes with `fuzz/Cargo.lock` locked. New inputs go to the ignored `fuzz/corpus/`. The tracked seeds in `fuzz/seeds/` and the dictionary `fuzz/gsx.dict` start the fuzzers on `::time` formats, math, media figures and groups, thread facts, long paragraphs, blank line runs and nested containers. Each project seed is a fact header in the `arbitrary` layout of the target's `Input` followed by a parse seed. Run `node fuzz/seeds.mjs` after changing `fuzz/seeds/parse/` or `Input`.
 
 ## Build
 
@@ -105,26 +108,23 @@ cargo xtask header
 cargo xtask wasm
 cargo xtask xcframework
 cargo xtask wheel
-cargo xtask dist
 cargo xtask pin
 cargo xtask pin --check
 ```
 
-`cargo xtask package <crate|npm|swift|python> <directory> [--replay]` builds and inspects one archive. `--replay` also runs the installed binding consumer on those bytes. `cargo xtask verify-package <product> <archive>` inspects an existing archive and runs an isolated installed consumer. Package inspection uses Python 3.10 or newer (`GSX_PYTHON` overrides `python3`), the pinned `rust-src` component for binary notices, Xcode tools for macOS binaries, and `readelf` for Linux wheel verification on Linux. Crate verification uses Cargo's local dependency cache and requires Cargo's clean Git source metadata to match the checkout commit and crate path.
+`cargo xtask package <crate|npm|swift|python> <directory> [--replay]` builds one archive and checks that it contains every license and notice of the code it includes. `--replay` also runs the installed binding consumer on those bytes. Notices need Python 3.10 or newer (`GSX_PYTHON` overrides `python3`) and the pinned `rust-src` component.
 
 Setting `GSX_REPLAY_PYTHON` to a second interpreter runs installed wheel replay on both interpreters against the same archive. CI uses Python 3.14 on Linux and the image's default Python on macOS, and also replays with Python 3.10 on every wheel.
 
 npm replay uses an installed Google Chrome (`GSX_CHROME` overrides its executable) and serves only the smoke page and the installed ESM and Wasm on a temporary `127.0.0.1` port.
 
-Replay refreshes `target/staging/replay/<binding>/` for each selected binding. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. By default it uses `dist/v<version>/` when the ZIP is present, then `target/staging/replay/swift/`.
-
-`cargo xtask dist [<directory>] [--wheels <directory>]` packages and replays the native distribution and writes its archives, manifest and checksums to an empty directory. It defaults to `dist/v<version>`. Supply the four checked Linux wheels with `--wheels` to include them. Main CI assembles all eight checked producer archives as the `release-set`.
+Replay refreshes `target/staging/replay/<binding>/` for each selected binding. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. It defaults to `target/staging/replay/swift/`.
 
 Reproducible archives use fixed entry order, times and modes. Builds remap the workspace, Cargo home and Rust sources to `/gsx`, `/cargo` and `/rustc/<commit>` so the XCFramework checksum is independent of checkout paths. The Wasm profile uses `opt-level = "s"` for workspace code and `"z"` for dependencies. Binaryen runs `-Os --one-caller-inline-max-function-size=120` to convergence and orders Wasm functions by name before stripping names to improve gzip compression. `wasm-opt` runs with `--low-memory-unused`, which assumes no load or store reaches the first KiB of linear memory. The stack occupies the first MiB below the data, and the depth limits keep it far above that range.
 
 ### Release set
 
-Each package job on main uploads the archive it checked as a single immutable Actions artifact. `Assemble` downloads the eight artifacts by ID in the same run, matches their names and SHA-256 values to the producers, and rejects missing, duplicate or unexpected members. It requires the macOS wheel to match an independent build from a clean path with the same identified image and toolchain. If the build environments differ, choose **Re-run all jobs**. GitHub retains the set for 31 days.
+`Assemble` collects the eight archives that the package jobs built and replayed, and adds `SHA256SUMS`. GitHub retains the `release-set` artifact for 31 days.
 
 ## Release
 
@@ -135,14 +135,14 @@ cargo xtask replay swift
 cargo xtask pin target/staging/replay/swift
 ```
 
-Merge to `main`. After main CI succeeds, push an annotated tag on that commit:
+Merge to `main`. After main CI succeeds, push an annotated tag on that commit. A commit that changes only `docs/` and Markdown files has no `release-set` and cannot be released:
 
 ```bash
 git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-The [Release workflow](.github/workflows/release.yml) publishes the `release-set` built by main CI, verifies the immutable GitHub release and ships the npm package to GitHub Packages. It stops before publication if the set does not match the commit, the version or the Swift pin. After a failure, use **Re-run failed jobs**. Before publication an administrator can move the tag to a corrected commit after deleting the draft release. Publication fixes the tag permanently.
+The [Release workflow](.github/workflows/release.yml) publishes the `release-set` built by main CI, verifies the immutable GitHub release and ships the npm package to GitHub Packages. It stops before publication if CI has not succeeded on main for the commit, or if the version, the checksums or the Swift pin differ. After a failure, use **Re-run failed jobs**. Before publication an administrator can move the tag to a corrected commit after deleting the draft release. Publication fixes the tag permanently.
 
 After the workflow succeeds, publish to npm, PyPI and crates.io:
 

@@ -9,13 +9,10 @@ use std::{env, fs};
 
 use gsx_core::document;
 use gsx_core::project::FACT_MAX_ITEMS;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const USAGE: &str = "usage: cargo xtask header [--check] | wasm | xcframework | wheel | replay [npm|swift|python]... \
-                     | macos-wheel-environment [--local] \
-                     | package <crate|npm|swift|python> <dir> [--replay] \
-                     | verify-package <crate|npm|swift|python> <archive> \
-                     | dist [<dir>] [--wheels <dir>] | pin [--check] [<swift-zip-or-dir>] \
+                     | package <crate|npm|swift|python> <dir> [--replay] | pin [--check] [<swift-zip-or-dir>] \
                      | corpus | bench [--wasm] [--out <file>]";
 
 const RELEASES: &str = "https://github.com/meritt/gsx.rs/releases/download";
@@ -39,7 +36,7 @@ const GLUE_MARKER: &str = "/* @glue */";
 
 const MACOS: &str = "27.0";
 
-const WHEEL_PLATFORMS: &str = include_str!("../wheel-platforms.txt");
+const MACOS_WHEEL: &str = "11.0";
 
 const SOURCE_DATE_EPOCH: &str = "315532800";
 
@@ -58,17 +55,10 @@ fn main() -> ExitCode {
         ["header", "--check"] => header(true),
         ["wasm"] => wasm().map(drop),
         ["xcframework"] => xcframework().map(drop),
-        ["wheel"] => wheel().and_then(|path| check_package("python", &path, false, None)),
-        ["macos-wheel-environment"] => macos_wheel_environment(false),
-        ["macos-wheel-environment", "--local"] => macos_wheel_environment(true),
+        ["wheel"] => wheel().and_then(|path| check_package("python", &path, None)),
         ["replay", bindings @ ..] => replay(bindings),
         ["package", product, out] => package(product, Path::new(out), false),
         ["package", product, out, "--replay"] => package(product, Path::new(out), true),
-        ["verify-package", product, archive] => verify_package(product, Path::new(archive)),
-        ["dist"] => dist(None, None),
-        ["dist", "--wheels", wheels] => dist(None, Some(Path::new(wheels))),
-        ["dist", dir] => dist(Some(Path::new(dir)), None),
-        ["dist", dir, "--wheels", wheels] => dist(Some(Path::new(dir)), Some(Path::new(wheels))),
         ["pin"] => pin(false, None),
         ["pin", "--check"] => pin(true, None),
         ["pin", "--check", dir] => pin(true, Some(Path::new(dir))),
@@ -228,11 +218,11 @@ fn wheel() -> Result<PathBuf> {
     let work = root.join("target/staging/wheel");
     fresh_dir(&work)?;
     let (library, platform) = if cfg!(target_os = "macos") {
-        let (platform, minimum) = macos_wheel_platform()?;
+        let platform = format!("macosx_{}_universal2", MACOS_WHEEL.replace('.', "_"));
         let tools = MacosWheelTools::find()?;
         let mut libraries = Vec::new();
         for target in APPLE_TARGETS {
-            run(ffi_build("cdylib")?.env("SDKROOT", &tools.sdk).env("MACOSX_DEPLOYMENT_TARGET", &minimum).args([
+            run(ffi_build("cdylib")?.env("SDKROOT", &tools.sdk).env("MACOSX_DEPLOYMENT_TARGET", MACOS_WHEEL).args([
                 "--target",
                 target,
                 "--",
@@ -249,7 +239,7 @@ fn wheel() -> Result<PathBuf> {
         }
         let library = work.join("libgsx.dylib");
         lipo(&libraries, &library)?;
-        (library, platform.to_owned())
+        (library, platform)
     } else if cfg!(target_os = "linux") {
         linux_library(&work)?
     } else {
@@ -291,51 +281,6 @@ fn macos_xcrun(args: &[&str]) -> Result<String> {
     capture(Command::new("/usr/bin/xcrun").args(["--sdk", "macosx"]).args(args))
 }
 
-fn macos_wheel_environment(local: bool) -> Result {
-    if !cfg!(target_os = "macos") {
-        return Err("macos-wheel-environment requires macOS".to_owned());
-    }
-    let image = if local {
-        json!({"provider": "local"})
-    } else {
-        let image_field = |key| {
-            env::var(key)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-                .ok_or_else(|| format!("missing macOS runner image identity ({key})"))
-        };
-        json!({"provider": "github-actions", "os": image_field("ImageOS")?, "version": image_field("ImageVersion")?})
-    };
-    let tools = MacosWheelTools::find()?;
-    let clang = capture(Command::new(tools.clang).arg("--version"))?;
-    let linker = capture(Command::new(tools.linker).arg("-version_details"))?;
-    let linker: Value = serde_json::from_str(&linker).map_err(at("ld -version_details"))?;
-    let python = capture(Command::new(python()).args([
-        "-I",
-        "-c",
-        "import platform, zlib; print(platform.python_version(), zlib.ZLIB_RUNTIME_VERSION)",
-    ]))?;
-    let (python, zlib) = python.split_once(' ').ok_or("Python did not report its version and zlib version")?;
-    let (_, minimum) = macos_wheel_platform()?;
-    let identity = json!({
-        "image": image,
-        "host_arch": env::consts::ARCH,
-        "macos_build": capture(Command::new("/usr/bin/sw_vers").arg("-buildVersion"))?,
-        "rustc": capture(rustc().arg("-vV"))?,
-        "cargo": capture(cargo().arg("-Vv"))?,
-        "xcode": macos_xcrun(&["xcodebuild", "-version"])?,
-        "sdk": macos_xcrun(&["--show-sdk-version"])?,
-        "sdk_build": macos_xcrun(&["--show-sdk-build-version"])?,
-        "clang": clang.lines().next().ok_or("clang --version returned no version")?,
-        "ld": linker,
-        "python": python,
-        "zlib": zlib,
-        "deployment_targets": {APPLE_TARGETS[0]: minimum, APPLE_TARGETS[1]: minimum},
-    });
-    println!("{identity:#}");
-    Ok(())
-}
-
 fn linux_library(work: &Path) -> Result<(PathBuf, String)> {
     let musl = cfg!(target_env = "musl");
     let mut command = ffi_build("cdylib")?;
@@ -363,11 +308,11 @@ fn replay(bindings: &[&str]) -> Result {
     if let Some(binding) = bindings.iter().find(|binding| !BINDINGS.contains(binding)) {
         return Err(format!("replay: no binding {binding}; npm, swift or python"));
     }
-    let replay = Replay::prepare(&env::temp_dir())?;
+    let replay = Replay::prepare()?;
     for binding in bindings {
         let out = replay_staging(binding);
         fresh_dir(&out)?;
-        check_package(binding, &build_package(binding, &out)?, true, Some(&replay))?;
+        check_package(binding, &build_package(binding, &out)?, Some(&replay))?;
     }
     Ok(())
 }
@@ -438,7 +383,8 @@ fn package(product: &str, out: &Path, replay: bool) -> Result {
     fs::create_dir_all(&out).map_err(at(out.display()))?;
     let out = fs::canonicalize(&out).map_err(at(out.display()))?;
     let path = build_package(product, &out)?;
-    check_package(product, &path, replay, None)?;
+    let replay = replay.then(Replay::prepare).transpose()?;
+    check_package(product, &path, replay.as_ref())?;
     println!("{}", path.display());
     Ok(())
 }
@@ -454,73 +400,14 @@ fn build_package(product: &str, out: &Path) -> Result<PathBuf> {
     Ok(out.join(name))
 }
 
-fn dist(dir: Option<&Path>, wheels: Option<&Path>) -> Result {
-    let version = version()?;
-    let dest = match dir {
-        Some(dir) => std::path::absolute(dir).map_err(at(dir.display()))?,
-        None => root().join(format!("dist/v{version}")),
-    };
-    if dest.exists() && fs::read_dir(&dest).map_err(at(dest.display()))?.next().is_some() {
-        return Err(format!("{} is not empty", dest.display()));
-    }
-
-    let parent = dest.parent().ok_or_else(|| format!("{} has no parent", dest.display()))?;
-    fs::create_dir_all(parent).map_err(at(parent.display()))?;
-    let replay = Replay::prepare(parent)?;
-    let out = replay.dir.join("packages");
-    let staged = replay.dir.join("release");
-    fs::create_dir(&out).map_err(at(out.display()))?;
-    let products = ["crate", "npm", "swift", "python"];
-    let archives = products.into_iter().map(|product| build_package(product, &out)).collect::<Result<Vec<_>>>()?;
-    let mut command = Command::new(python());
-    command.arg(root().join("xtask/release.py")).args(["dist", &version]).arg(&out).arg(&staged);
-    if let Some(wheels) = wheels {
-        command.arg("--wheels").arg(wheels);
-    }
-    run(&mut command)?;
-    for (product, archive) in products.into_iter().zip(archives) {
-        let name = archive.file_name().ok_or_else(|| format!("{} has no filename", archive.display()))?;
-        check_package(product, &staged.join(name), true, Some(&replay))?;
-    }
-    fs::rename(&staged, &dest).map_err(at(dest.display()))?;
-    println!("{}", dest.display());
-    Ok(())
-}
-
-fn verify_package(product: &str, archive: &Path) -> Result {
-    let archive = fs::canonicalize(archive).map_err(at(archive.display()))?;
-    check_package(product, &archive, true, None)
-}
-
-fn check_package(product: &str, archive: &Path, install: bool, replay: Option<&Replay>) -> Result {
-    let check: Option<fn(&Path, &Replay) -> Result> = match product {
-        "npm" => Some(check_npm),
-        "swift" => Some(check_swift),
-        "python" => Some(check_python),
-        "crate" => None,
-        _ => return Err(USAGE.to_owned()),
-    };
-    let expected = sha256(archive)?;
+fn check_package(product: &str, archive: &Path, replay: Option<&Replay>) -> Result {
     package_inventory("check", product, archive, &version()?, "")?;
-    if let Some(check) = check.filter(|_| install) {
-        match replay {
-            Some(replay) => check(archive, replay)?,
-            None => check(archive, &Replay::prepare(&env::temp_dir())?)?,
-        }
+    match (product, replay) {
+        ("npm", Some(replay)) => check_npm(archive, replay),
+        ("swift", Some(replay)) => check_swift(archive, replay),
+        ("python", Some(replay)) => check_python(archive, replay),
+        _ => Ok(()),
     }
-    if sha256(archive)? != expected {
-        return Err(format!("{} changed during verification", archive.display()));
-    }
-    Ok(())
-}
-
-fn macos_wheel_platform() -> Result<(&'static str, String)> {
-    let tag = WHEEL_PLATFORMS.lines().next().ok_or("missing macOS wheel platform")?;
-    let minimum = tag
-        .strip_prefix("macosx_")
-        .and_then(|rest| rest.strip_suffix("_universal2"))
-        .ok_or("invalid macOS wheel platform")?;
-    Ok((tag, minimum.replace('_', ".")))
 }
 
 fn pack(from: &Path, tgz: &Path) -> Result {
@@ -557,10 +444,7 @@ fn pin(check: bool, archive: Option<&Path>) -> Result {
     let archive = match archive {
         Some(path) if path.is_dir() => path.join(&name),
         Some(path) => path.to_owned(),
-        None => {
-            let distribution = root().join(format!("dist/v{version}/{name}"));
-            if distribution.is_file() { distribution } else { replay_staging("swift").join(&name) }
-        }
+        None => replay_staging("swift").join(&name),
     };
     if archive.file_name().and_then(|name| name.to_str()) != Some(&name) || !archive.is_file() {
         return Err(format!("{}: expected the Swift archive {name}", archive.display()));
@@ -609,8 +493,8 @@ struct Replay {
 }
 
 impl Replay {
-    fn prepare(parent: &Path) -> Result<Self> {
-        let dir = capture(Command::new("mktemp").arg("-d").arg(parent.join("gsx-replay.XXXXXXXX")))?;
+    fn prepare() -> Result<Self> {
+        let dir = capture(Command::new("mktemp").arg("-d").arg(env::temp_dir().join("gsx-replay.XXXXXXXX")))?;
         let mut replay = Self { dir: dir.into(), inputs: Vec::new(), cases: Vec::new() };
         let original = CORPUS.map(|file| root().join(file));
         let [projection, media, sizes, limits, ceilings] =

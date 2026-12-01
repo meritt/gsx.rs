@@ -1,0 +1,94 @@
+name: Weekly
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [parse, project]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        run: rustup toolchain install nightly-2026-11-10 --no-self-update --profile minimal
+
+      - name: Install
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir "$bin"
+          bash .github/ci/fetch.sh \
+            https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz \
+            b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c "$RUNNER_TEMP/fuzz.tar.gz"
+          tar -xzf "$RUNNER_TEMP/fuzz.tar.gz" -C "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          cargo +nightly-2026-11-10 fetch --locked --manifest-path fuzz/Cargo.toml
+
+      - name: Fuzz
+        run: |
+          mkdir -p "fuzz/corpus/$TARGET"
+          cargo +nightly-2026-11-10 fuzz run --target x86_64-unknown-linux-gnu "$TARGET" "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
+            -dict=fuzz/gsx.dict -max_len=4096 -max_total_time=900
+
+      - name: Upload
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
+          retention-days: 31
+
+  audit:
+    name: Audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        run: rustup toolchain install --no-self-update
+
+      - name: Install
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir "$bin"
+          bash .github/ci/fetch.sh \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz \
+            9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f "$RUNNER_TEMP/deny.tar.gz"
+          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$bin" --strip-components 1 cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Audit
+        run: |
+          cargo deny --locked check advisories
+          cargo deny --locked --manifest-path fuzz/Cargo.toml check advisories

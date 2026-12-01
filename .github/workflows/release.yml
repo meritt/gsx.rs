@@ -2,8 +2,7 @@ name: Release
 
 on:
   push:
-    tags:
-      - v*
+    tags: [v*]
 
 permissions: {}
 
@@ -15,11 +14,16 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  GH_REPO: ${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ github.ref_name }}
+
 jobs:
   publish:
     name: Publish
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: read
       attestations: read
@@ -30,27 +34,83 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Identity
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [[ "$TAG" != "v$version" ]]; then
+            echo "::error::$TAG differs from the workspace version $version"
+            exit 1
+          fi
+
+      - name: Download
+        run: |
+          run=$(gh api --method GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$GITHUB_SHA" -f status=success --jq '.workflow_runs[0].id // empty')
+          if [[ -z "$run" ]]; then
+            echo "::error::CI has not succeeded on main for $GITHUB_SHA"
+            exit 1
+          fi
+          gh run download "$run" --name release-set --dir release
+
+      - name: Verify
+        run: |
+          (cd release && sha256sum --check --strict SHA256SUMS)
+          [[ "$(grep -c . release/SHA256SUMS)" == 8 ]]
+          swift="gsx-$TAG-xcframework.zip"
+          checksum=$(sha256sum "release/$swift" | cut -d ' ' -f 1)
+          grep -qF "/download/$TAG/$swift\"" Package.swift
+          grep -qF "checksum: \"$checksum\"" Package.swift
+
+      - name: Draft
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes ''
+          fi
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$TAG" --clobber release/*
+          fi
+
+      - name: Readback
+        run: |
+          gh release download "$TAG" --dir readback
+          diff -r release readback
+
       - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/ci/release.sh publish "$RUNNER_TEMP/release"
+        run: |
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release edit "$TAG" --draft=false --latest
+          fi
+
+      - name: Immutability
+        run: |
+          for _ in {1..30}; do
+            if gh release verify "$TAG"; then
+              exit
+            fi
+            sleep 2
+          done
+          exit 1
 
   ship:
     name: Ship
     needs: publish
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       attestations: read
       contents: read
       packages: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Download
+        run: gh release download "$TAG" --pattern "gsx-$TAG-npm.tgz"
 
-      - name: Ship
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/ci/release.sh ship "$RUNNER_TEMP/release"
+      - name: Verify
+        run: gh release verify-asset "$TAG" "gsx-$TAG-npm.tgz"
+
+      - name: Submit
+        run: |
+          printf '//npm.pkg.github.com/:_authToken=%s\n' "$GH_TOKEN" > "$HOME/.npmrc"
+          published=$(npm view "@meritt/gsx-wasm@${TAG#v}" version --registry https://npm.pkg.github.com || true)
+          if [[ -z "$published" ]]; then
+            npm publish "./gsx-$TAG-npm.tgz" --ignore-scripts --registry https://npm.pkg.github.com
+          fi
