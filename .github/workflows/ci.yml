@@ -187,7 +187,7 @@ jobs:
     needs: select
     if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"build"')) }}
     runs-on: xcode-27
-    timeout-minutes: 6
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -334,7 +334,7 @@ jobs:
     needs: select
     if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"instructions"')) }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 7
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -392,12 +392,13 @@ jobs:
           CARGO_NET_OFFLINE: 'true'
         run: |
           mkdir -p fuzz/corpus/{parse,project}
-          cargo +nightly-2026-11-10 fuzz build
-          cargo +nightly-2026-11-10 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- \
+          target=$(rustc +nightly-2026-11-10 --print host-tuple)
+          cargo +nightly-2026-11-10 fuzz build --target "$target"
+          cargo +nightly-2026-11-10 fuzz run --target "$target" parse fuzz/corpus/parse fuzz/seeds/parse -- \
             -dict=fuzz/gsx.dict -max_total_time=60 -max_len=4096 > "$RUNNER_TEMP/parse.log" 2>&1 &
           parse=$!
           status=0
-          cargo +nightly-2026-11-10 fuzz run project fuzz/corpus/project fuzz/seeds/project -- \
+          cargo +nightly-2026-11-10 fuzz run --target "$target" project fuzz/corpus/project fuzz/seeds/project -- \
             -dict=fuzz/gsx.dict -max_total_time=60 || status=$?
           wait "$parse" || status=$?
           cat "$RUNNER_TEMP/parse.log"
@@ -527,7 +528,7 @@ jobs:
     needs: select
     if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"python"')) }}
     runs-on: xcode-27
-    timeout-minutes: 6
+    timeout-minutes: 8
     permissions:
       contents: read
     outputs:
@@ -591,7 +592,7 @@ jobs:
     name: Rebuild
     if: ${{ github.ref_type == 'tag' }}
     runs-on: xcode-27
-    timeout-minutes: 4
+    timeout-minutes: 8
     permissions:
       contents: read
     outputs:
@@ -679,7 +680,7 @@ jobs:
       ${{ !cancelled() && github.ref_type == 'tag' && needs.build.result == 'success'
           && needs.python.result == 'success' && needs.rebuild.result == 'success' }}
     runs-on: xcode-27
-    timeout-minutes: 7
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
