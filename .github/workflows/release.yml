@@ -114,8 +114,38 @@ jobs:
 
       - name: Submit
         run: |
-          printf '//npm.pkg.github.com/:_authToken=%s\n' "$GH_TOKEN" > "$HOME/.npmrc"
-          published=$(npm view "@meritt/gsx-wasm@${TAG#v}" version --registry https://npm.pkg.github.com || true)
-          if [[ -z "$published" ]]; then
-            npm publish "./gsx-$TAG-npm.tgz" --ignore-scripts --registry https://npm.pkg.github.com
-          fi
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/gsx.npmrc"
+          : "${GH_TOKEN:?Missing registry token}"
+          printf '%s\n' "//npm.pkg.github.com/:_authToken=\${GH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+
+          const registry = 'https://npm.pkg.github.com';
+          const name = '@meritt/gsx-wasm';
+          const version = process.env.TAG.slice(1);
+          const tarball = `./gsx-${process.env.TAG}-npm.tgz`;
+          const integrity = 'sha512-' + createHash('sha512').update(readFileSync(tarball)).digest('base64');
+          const response = await fetch(`${registry}/${name.replace('/', '%2f')}`, {
+            headers: { Authorization: `Bearer ${process.env.GH_TOKEN}` },
+            redirect: 'error',
+            signal: AbortSignal.timeout(30_000),
+          });
+          if (response.status !== 200) throw new Error(`Registry returned HTTP ${response.status}`);
+          const metadata = await response.json();
+          const versions = metadata?.versions;
+          if (metadata?.name !== name || !versions || typeof versions !== 'object' || Array.isArray(versions)) {
+            throw new Error('Invalid registry package metadata');
+          }
+          if (Object.entries(versions).some(([key, entry]) => entry?.version !== key)) {
+            throw new Error('Invalid registry version metadata');
+          }
+          if (Object.hasOwn(versions, version)) {
+            const recorded = versions[version].dist?.integrity;
+            if (!recorded) throw new Error('Missing registry integrity');
+            if (recorded !== integrity) throw new Error('Registry integrity differs from the verified tarball');
+          } else {
+            execFileSync('npm', ['publish', tarball, '--ignore-scripts', '--registry', registry], { stdio: 'inherit' });
+          }
+          JS
