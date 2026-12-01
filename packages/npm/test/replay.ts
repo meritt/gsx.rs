@@ -1,0 +1,47 @@
+import { load, type Facts, type Target, type TargetField } from '@meritt/gsx-wasm';
+
+declare module '@meritt/gsx-wasm' {
+  interface Target {
+    editorBounds?: readonly [width: number, height: number];
+  }
+}
+
+function displayName(target: Readonly<Target>): string {
+  return target.name;
+}
+
+const gsx = await load();
+const targets = gsx.targets();
+const target = targets[0]!;
+targets.map(displayName);
+
+const sortedCodes: string[] = target.codes.toSorted();
+sortedCodes.push('CUSTOM_CODE');
+const resolved = await Promise.all(target.codes);
+resolved.push('EDITOR_LOCAL');
+const settled = await Promise.allSettled(target.codes);
+settled.map((result) => result.status);
+
+const copy = structuredClone(target);
+copy.codes.push('EDITOR_LOCAL');
+copy.fields[0]!.required = false;
+const owned: Target = structuredClone(target);
+owned.name = 'preview';
+owned.codes.push('EDITOR_LOCAL');
+owned.editorBounds = [320, 240];
+
+// @ts-expect-error
+targets.push(target);
+// @ts-expect-error
+target.name = 'x-plain';
+
+const customField: TargetField = { name: 'text', required: false, media: 'any' };
+customField.required = true;
+
+const facts: Facts = {};
+facts.maxCharacters = 10;
+const projection = gsx.project('Example', 'x-plain', facts);
+projection.fields.reverse();
+for (const field of projection.fields) {
+  field.text = field.text.trim();
+}

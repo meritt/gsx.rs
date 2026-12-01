@@ -4,13 +4,13 @@ description = "Parser, document model and target projections of the gsx/1 markup
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT AND Apache-2.0 AND Unicode-3.0"
 authors.workspace = true
 repository.workspace = true
 publish = true
 keywords = ["markup", "markdown", "parser", "social", "formatting"]
 categories = ["parser-implementations", "text-processing"]
-include = ["src/**/*.rs", "Cargo.toml", "LICENSE", "LICENSE-markdown-rs", "LICENSE-twitter-text", "LICENSE-punycode"]
+include = ["src/**/*.rs", "Cargo.toml", "LICENSE", "LICENSE-markdown-rs", "LICENSE-twitter-text", "LICENSE-punycode", "LICENSE-unicode"]
 
 [dependencies]
 icu_normalizer.workspace = true

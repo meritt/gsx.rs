@@ -102,10 +102,19 @@ cargo xtask wasm
 cargo xtask xcframework
 cargo xtask wheel
 cargo xtask dist
+cargo xtask pin
 cargo xtask pin --check
 ```
 
-`dist` defaults to `dist/v<workspace-version>` and requires an empty destination. It builds and replays the release set; `--wheels <directory>` adds Linux wheels built by CI. An optional destination follows `dist`. `pin [--check] [<release-set-directory>]` writes or checks the Swift binary URL and checksum, defaulting to that release directory.
+`cargo xtask package <crate|npm|swift|python> <directory> [--replay]` builds and inspects one archive. `--replay` also runs the installed binding consumer on those bytes. `cargo xtask verify-package <product> <archive>` inspects an existing archive and runs an isolated installed consumer. Package inspection uses Python 3.10 or newer (`GSX_PYTHON` overrides `python3`), the pinned `rust-src` component for binary notices, Xcode tools for macOS binaries, and `readelf` for Linux wheel verification on Linux. Crate verification uses Cargo's local dependency cache and requires Cargo's clean Git source metadata to match the checkout commit and crate path.
+
+Setting `GSX_REPLAY_PYTHON` to a second interpreter runs installed wheel replay on both interpreters against the same archive. CI uses Python 3.14 on Linux and the image's default Python on macOS, and also replays with Python 3.10 on every wheel.
+
+npm replay uses an installed Google Chrome (`GSX_CHROME` overrides its executable) and serves only the smoke page and the installed ESM and Wasm on a temporary `127.0.0.1` port.
+
+Replay refreshes `target/staging/replay/<binding>/` for each selected binding. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. By default it uses `dist/v<version>/` when the ZIP is present, then `target/staging/replay/swift/`. A candidate Swift job passes its verified ZIP to `pin --check`.
+
+`cargo xtask dist [<directory>] [--wheels <directory>]` packages and replays the native distribution and writes its archives, manifest and checksums to an empty directory. It defaults to `dist/v<version>`. Supply the four checked Linux wheels with `--wheels` to include them. Ordinary main CI assembles all eight checked producer archives as the preliminary `release-set`.
 
 Reproducible archives use fixed entry order, times and modes. Builds remap the workspace, Cargo home and Rust sources to `/gsx`, `/cargo` and `/rustc/<commit>` so the XCFramework checksum is independent of checkout paths. The Wasm profile uses `opt-level = "s"` for workspace code and `"z"` for dependencies. Binaryen runs `-Os --one-caller-inline-max-function-size=120` to convergence and orders Wasm functions by name before stripping names to improve gzip compression. `wasm-opt` runs with `--low-memory-unused`, which assumes no load or store reaches the first KiB of linear memory. The stack occupies the first MiB below the data, and the depth limits keep it far above that range.
 
