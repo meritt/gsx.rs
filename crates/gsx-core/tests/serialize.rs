@@ -1,6 +1,6 @@
 mod support;
 
-use gsx_core::document::{Document, Kind, Media, Node, Provenance, parse};
+use gsx_core::document::{Code, Document, Kind, Media, Node, Provenance, parse};
 use gsx_core::serialize::{canonical, serialize};
 use proptest::prelude::*;
 use support::bench::{BENCH_SCALE_DIVISORS, Bench, typical};
@@ -257,4 +257,24 @@ fn falls_back_to_the_normalized_source() {
     let document = parse("+ &\r\n\r\n$__-->\r\n\\!}", &[]).unwrap();
     assert_eq!(canonical(&document), None);
     assert_eq!(serialize(&document), "+ &\n\n$__-->\n\\!}");
+}
+
+#[test]
+fn fallback_is_idempotent_with_bom_and_media_diagnostics() {
+    let expected = "\u{feff}+ &\n\n$__-->\n\\!}\n\n::media{id=\"a\"}";
+    let crlf = expected.replace('\n', "\r\n");
+    let media = [Media { id: "b", cover: Some("a") }];
+    for input in [crlf.as_str(), expected] {
+        let document = parse(input, &media).unwrap();
+        assert_eq!(canonical(&document), None);
+        assert_eq!(serialize(&document), expected);
+        let diagnostics = document.diagnostics();
+        assert_eq!(
+            diagnostics.iter().map(|diagnostic| diagnostic.code).collect::<Vec<_>>(),
+            [Code::MediaReferenceUnknown, Code::MediaReferenceCover,]
+        );
+        for diagnostic in diagnostics {
+            assert_eq!(document.source(diagnostic.range), "::media{id=\"a\"}");
+        }
+    }
 }

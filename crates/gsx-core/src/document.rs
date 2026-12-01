@@ -285,6 +285,10 @@ impl Document {
         &self.text
     }
 
+    pub(crate) fn is_normalized(&self) -> bool {
+        self.input.is_none()
+    }
+
     pub fn children(&self) -> &[Node] {
         &self.children
     }
