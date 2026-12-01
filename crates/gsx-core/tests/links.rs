@@ -2,7 +2,7 @@ mod support;
 
 use gsx_core::project::links::bluesky::{self, Autolink};
 use gsx_core::project::links::mastodon::{self, Mention};
-use gsx_core::project::links::{accepted, twitter};
+use gsx_core::project::links::{accepted, twitter, x_urls};
 use support::{Json, LONE_SURROGATE};
 
 #[test]
@@ -19,6 +19,76 @@ fn twitter_urls_scan_long_runs_linearly() {
     let text = format!("{}xn--a.{}", "a_".repeat(12_000), "a.".repeat(12_000));
     let units: Vec<u16> = text.encode_utf16().collect();
     assert_eq!(twitter::urls(&units), vec![]);
+}
+
+#[test]
+fn x_urls_skip_sentence_periods_and_recognize_domains() {
+    let prose = "First sentence. Second sentence.\n\n".repeat(2048);
+    for introduction in [
+        "",
+        "The shipment weighs 1.2 tonnes. ",
+        "The clerk said, “We received it.” ",
+        "Choose a .com address. ",
+        "The depot received the .zip archive. ",
+        "a.unregistered ",
+    ] {
+        let text = format!("{introduction}{prose}");
+        assert_eq!(x_urls(&text, None), Some(vec![]));
+        assert_eq!(x_urls(&text, Some(0)), Some(vec![]));
+    }
+    let urls = ["https://example.com", "example.xn--p1ai", "https://example.中国"];
+    for url in urls {
+        let text = format!("{prose}{url}. The end.");
+        let found = x_urls(&text, None).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0], prose.len()..prose.len() + url.len());
+    }
+}
+
+#[test]
+fn x_urls_keep_ranges_across_separators() {
+    let first = "https://example.org/abc";
+    let second = "https://example.中国/x";
+    for separator in
+        [' ', '\t', '\r', '\n', '\x0b', '\x0c', '\u{85}', '\u{a0}', '\u{202f}', '\u{3000}', '\\', '<', '>', '{', '}']
+    {
+        let text = format!("前文{separator}{first}{separator}.com{separator}{second}{separator}suffix");
+        let start = text.find(first).unwrap();
+        let next = text.find(second).unwrap();
+        let expected = vec![start..start + first.len(), next..next + second.len()];
+        assert_eq!(x_urls(&text, None), Some(expected));
+    }
+}
+
+#[test]
+fn x_urls_keep_greedy_ranges_in_unbroken_text() {
+    let surrounding = "案内".repeat(12_000);
+    let first = "https://a.co/x";
+    let second = "https://b.co/y";
+    for (open, close) in [("", ""), ("（", "）"), ("「", "」"), ("🧪", "！")] {
+        let text = format!("{surrounding}{open}{first}{close}{surrounding}");
+        let start = surrounding.len() + open.len();
+        let expected = std::iter::once(start..start + first.len()).collect();
+        assert_eq!(x_urls(&text, None), Some(expected));
+    }
+    let text = format!("{surrounding}{first}、{second}{surrounding}");
+    let start = surrounding.len();
+    let next = start + first.len() + '、'.len_utf8();
+    assert_eq!(x_urls(&text, None), Some(vec![start..start + first.len(), next..next + second.len()]));
+
+    let punctuation = ":".repeat(5000);
+    let text = format!("{first}{punctuation}z{second}");
+    assert_eq!(x_urls(&text, None), Some(vec![]));
+    let text = format!("{first}{punctuation}　{second}");
+    let next = text.len() - second.len();
+    assert_eq!(x_urls(&text, None), Some(vec![0..first.len(), next..text.len()]));
+
+    let text = "https://a.co。b.co";
+    assert_eq!(x_urls(text, None), Some(std::iter::once(0..text.len()).collect()));
+
+    let port = format!("https://a.co:{}", "1".repeat(4075));
+    assert_eq!(x_urls(&port, None), Some(std::iter::once(0..port.len()).collect()));
+    assert_eq!(x_urls(&format!("{port}1"), None), Some(vec![]));
 }
 
 fn byte(text: &str, unit: usize) -> usize {
@@ -85,6 +155,14 @@ fn twitter_urls_match_reference() {
             twitter::urls(&units).into_iter().map(|range| (range.start, range.end)).collect();
         if actual != expected {
             failures.push(format!("{input:?}: expected {expected:?}, got {actual:?}"));
+        }
+        let projected: Vec<_> = x_urls(input, None)
+            .unwrap()
+            .into_iter()
+            .map(|range| (input[..range.start].encode_utf16().count(), input[..range.end].encode_utf16().count()))
+            .collect();
+        if projected != expected {
+            failures.push(format!("{input:?}: expected {expected:?}, got {projected:?} through projection"));
         }
     }
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures[..failures.len().min(30)].join("\n"));

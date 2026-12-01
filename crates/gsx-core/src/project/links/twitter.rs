@@ -3,6 +3,9 @@ use std::sync::OnceLock;
 
 use super::tables::{ASCII_LABEL, DOMAIN, PATH, PATH_END, PRECEDING, QUERY, QUERY_END, Set, TLDS};
 
+mod stream;
+pub(super) use stream::{byte_urls, possible_tld};
+
 pub(super) const MAX_URL_LENGTH: usize = 4096;
 pub(super) const MAX_TCO_SLUG_LENGTH: usize = 40;
 pub(super) const MAX_LABEL_LENGTH: usize = 63;
@@ -35,28 +38,59 @@ pub(super) fn is(text: &[u16], index: usize, char: char) -> bool {
     at(text, index) == Some(char as u16)
 }
 
-pub(super) fn literal(text: &[u16], start: usize, pattern: &str) -> Option<usize> {
-    if pattern.is_ascii() {
+pub(super) trait Units: Copy {
+    fn step(self, index: usize) -> Option<(u16, usize)>;
+
+    fn ascii(self, start: usize, pattern: &[u8]) -> Option<usize>;
+
+    fn unit(self, index: usize) -> Option<u16> {
+        self.step(index).map(|(unit, _)| unit)
+    }
+
+    fn take(self, start: usize, predicate: impl Fn(u16) -> bool) -> usize {
+        let mut index = start;
+        while let Some((unit, end)) = self.step(index)
+            && predicate(unit)
+        {
+            index = end;
+        }
+        index
+    }
+}
+
+impl Units for &[u16] {
+    fn step(self, index: usize) -> Option<(u16, usize)> {
+        at(self, index).map(|unit| (unit, index + 1))
+    }
+
+    fn ascii(self, start: usize, pattern: &[u8]) -> Option<usize> {
         let end = start + pattern.len();
-        let same = text
+        let same = self
             .get(start..end)?
             .iter()
-            .zip(pattern.bytes())
-            .all(|(&unit, byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&byte)));
-        return same.then_some(end);
+            .zip(pattern)
+            .all(|(&unit, byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(byte)));
+        same.then_some(end)
+    }
+}
+
+pub(super) fn literal(text: impl Units, start: usize, pattern: &str) -> Option<usize> {
+    if pattern.is_ascii() {
+        return text.ascii(start, pattern.as_bytes());
     }
     let mut index = start;
     for unit in pattern.encode_utf16() {
-        if canonical(at(text, index)?) != canonical(unit) {
+        let (actual, after) = text.step(index)?;
+        if canonical(actual) != canonical(unit) {
             return None;
         }
-        index += 1;
+        index = after;
     }
     Some(index)
 }
 
-fn scan(text: &[u16], start: usize, set: &Set) -> usize {
-    start + text[start..].iter().take_while(|&&unit| set.contains(unit)).count()
+fn scan(text: impl Units, start: usize, set: &Set) -> usize {
+    text.take(start, |unit| set.contains(unit))
 }
 
 struct Tlds {
@@ -89,13 +123,13 @@ fn tlds(first: u16) -> &'static [&'static str] {
     }
 }
 
-fn top_level(text: &[u16], start: usize) -> Option<usize> {
+fn top_level(text: impl Units, start: usize) -> Option<usize> {
     let separated = |end: usize| {
-        at(text, end).is_none_or(|unit| {
+        text.unit(end).is_none_or(|unit| {
             u8::try_from(unit).map_or(true, |byte| !byte.is_ascii_alphanumeric() && !b"@+-".contains(&byte))
         })
     };
-    for tld in tlds(canonical(at(text, start)?)) {
+    for tld in tlds(canonical(text.unit(start)?)) {
         if let Some(end) = literal(text, start, tld)
             && separated(end)
         {
@@ -103,11 +137,7 @@ fn top_level(text: &[u16], start: usize) -> Option<usize> {
         }
     }
     let prefix = literal(text, start, "xn--")?;
-    let end = prefix
-        + text[prefix..]
-            .iter()
-            .take_while(|&&unit| unit < 128 && ((unit as u8).is_ascii_alphanumeric() || unit == u16::from(b'-')))
-            .count();
+    let end = text.take(prefix, |unit| unit < 128 && ((unit as u8).is_ascii_alphanumeric() || unit == u16::from(b'-')));
     (end > prefix).then_some(end)
 }
 
@@ -200,32 +230,34 @@ fn ascii_domains(text: &[u16]) -> Vec<Range<usize>> {
     found
 }
 
-pub(super) fn parens(text: &[u16], start: usize) -> Option<usize> {
-    if !is(text, start, '(') {
+pub(super) fn parens(text: impl Units, start: usize) -> Option<usize> {
+    let (open, after) = text.step(start)?;
+    if open != u16::from(b'(') {
         return None;
     }
-    let first = scan(text, start + 1, &PATH);
-    if first > start + 1 && is(text, first, ')') {
-        return Some(first + 1);
+    let first = scan(text, after, &PATH);
+    let (boundary, next) = text.step(first)?;
+    if first > after && boundary == u16::from(b')') {
+        return Some(next);
     }
-    if !is(text, first, '(') {
+    if boundary != u16::from(b'(') {
         return None;
     }
-    let inner = scan(text, first + 1, &PATH);
-    if inner == first + 1 || !is(text, inner, ')') {
+    let inner = scan(text, next, &PATH);
+    let (close, after_inner) = text.step(inner)?;
+    if inner == next || close != u16::from(b')') {
         return None;
     }
-    let last = scan(text, inner + 1, &PATH);
-    is(text, last, ')').then_some(last + 1)
+    let last = scan(text, after_inner, &PATH);
+    let (close, end) = text.step(last)?;
+    (close == u16::from(b')')).then_some(end)
 }
 
-fn path(text: &[u16], start: usize) -> usize {
+fn path(text: impl Units, start: usize) -> usize {
     let (mut index, mut end) = (start, start);
-    loop {
-        if let Some(unit) = at(text, index)
-            && PATH.contains(unit)
-        {
-            index += 1;
+    while let Some((unit, after)) = text.step(index) {
+        if PATH.contains(unit) {
+            index = after;
             if PATH_END.contains(unit) {
                 end = index;
             }
@@ -241,9 +273,17 @@ fn path(text: &[u16], start: usize) -> usize {
     end
 }
 
-fn query(text: &[u16], start: usize) -> Option<usize> {
-    let run = scan(text, start, &QUERY);
-    (start..run).rev().find(|&index| QUERY_END.contains(text[index])).map(|index| index + 1)
+fn query(text: impl Units, start: usize) -> Option<usize> {
+    let (mut index, mut end) = (start, None);
+    while let Some((unit, after)) = text.step(index)
+        && QUERY.contains(unit)
+    {
+        if QUERY_END.contains(unit) {
+            end = Some(after);
+        }
+        index = after;
+    }
+    end
 }
 
 struct Found {
@@ -253,59 +293,71 @@ struct Found {
     path: bool,
 }
 
-fn rest(chains: &mut Chains, start: usize, after: usize) -> Option<Found> {
-    let text = chains.text;
-    let end = chains.domain(after)?;
+fn rest(
+    text: impl Units,
+    start: usize,
+    after: usize,
+    domain: &mut impl FnMut(usize) -> Option<usize>,
+) -> Option<Found> {
+    let end = domain(after)?;
     let domain = after..end;
     let mut index = end;
-    if is(text, index, ':') {
-        let digits = text[index + 1..].iter().take_while(|&&unit| (0x30..=0x39).contains(&unit)).count();
-        if digits > 0 {
-            index += 1 + digits;
+    if let Some((0x3A, next)) = text.step(index) {
+        let digits = text.take(next, |unit| (0x30..=0x39).contains(&unit));
+        if digits > next {
+            index = digits;
         }
     }
-    let path = is(text, index, '/');
-    if path {
-        index = self::path(text, index + 1);
-    }
-    if is(text, index, '?')
-        && let Some(end) = query(text, index + 1)
+    let path = if let Some((0x2F, next)) = text.step(index) {
+        index = self::path(text, next);
+        true
+    } else {
+        false
+    };
+    if let Some((0x3F, next)) = text.step(index)
+        && let Some(end) = query(text, next)
     {
         index = end;
     }
     Some(Found { url: start..index, protocol: after > start, domain, path })
 }
 
-fn url(chains: &mut Chains, start: usize) -> Option<Found> {
-    let protocol = literal(chains.text, start, "https://").or_else(|| literal(chains.text, start, "http://"));
-    protocol.and_then(|after| rest(chains, start, after)).or_else(|| rest(chains, start, start))
+fn url(text: impl Units, start: usize, domain: &mut impl FnMut(usize) -> Option<usize>) -> Option<Found> {
+    let protocol = text.ascii(start, b"https://").or_else(|| text.ascii(start, b"http://"));
+    protocol.and_then(|after| rest(text, start, after, domain)).or_else(|| rest(text, start, start, domain))
 }
 
-fn next(chains: &mut Chains, from: usize) -> Option<(Option<u16>, Found)> {
-    let text = chains.text;
-    for start in from..=text.len() {
-        if let Some(unit) = at(text, start)
-            && PRECEDING.contains(unit)
-            && let Some(found) = url(chains, start + 1)
+fn next(
+    text: impl Units,
+    search: Range<usize>,
+    domain: &mut impl FnMut(usize) -> Option<usize>,
+) -> Option<(Option<u16>, Found)> {
+    let mut start = search.start;
+    while start < search.end
+        && let Some((unit, after)) = text.step(start)
+    {
+        if PRECEDING.contains(unit)
+            && let Some(found) = url(text, after, domain)
         {
             return Some((Some(unit), found));
         }
         if start == 0
-            && let Some(found) = url(chains, 0)
+            && let Some(found) = url(text, 0, domain)
         {
             return Some((None, found));
         }
+        start = after;
     }
     None
 }
 
 fn encoded(label: &[u16]) -> usize {
+    if label.iter().all(|unit| (0x20..0x7F).contains(unit)) {
+        return label.len();
+    }
     let points: Vec<u32> = char::decode_utf16(label.iter().copied())
         .map(|item| item.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from))
         .collect();
-    if points.iter().all(|&point| (0x20..0x7F).contains(&point)) {
-        return points.len();
-    }
     let basic = points.iter().filter(|&&point| point < 0x80).count();
     let mut length = 4 + basic + usize::from(basic > 0);
     let (mut n, mut delta, mut bias, mut handled) = (0x80u32, 0u64, 72u64, basic);
@@ -367,15 +419,19 @@ fn separator(unit: u16) -> bool {
 }
 
 pub(super) fn ascii_length(label: &[u16]) -> usize {
-    let pieces: Vec<&[u16]> = label.split(|&unit| separator(unit)).collect();
-    pieces.iter().fold(pieces.len() - 1, |sum, piece| sum.saturating_add(encoded(piece)))
+    label
+        .split(|&unit| separator(unit))
+        .enumerate()
+        .fold(0usize, |sum, (index, piece)| sum.saturating_add(usize::from(index > 0)).saturating_add(encoded(piece)))
 }
 
 pub(super) fn idna(domain: &[u16]) -> bool {
     if domain.starts_with(&[0x78, 0x6E, 0x2D, 0x2D]) && ascii_domains(domain).is_empty() {
         return false;
     }
-    domain.split(|&unit| unit == u16::from(b'.')).all(|label| (1..=MAX_LABEL_LENGTH).contains(&ascii_length(label)))
+    domain
+        .split(|&unit| unit == u16::from(b'.'))
+        .all(|label| label.len() <= 2 * MAX_LABEL_LENGTH && (1..=MAX_LABEL_LENGTH).contains(&ascii_length(label)))
 }
 
 fn valid(text: &[u16], found: &Found) -> bool {
@@ -383,19 +439,28 @@ fn valid(text: &[u16], found: &Found) -> bool {
     idna(&text[found.domain.clone()]) && protocol + found.url.len() <= MAX_URL_LENGTH
 }
 
-pub(super) fn tco(text: &[u16], start: usize) -> Option<(usize, usize)> {
-    let after = literal(text, start, "https://t.co/").or_else(|| literal(text, start, "http://t.co/"))?;
-    let slug =
-        after + text[after..].iter().take_while(|&&unit| unit < 128 && (unit as u8).is_ascii_alphanumeric()).count();
+pub(super) fn tco(text: impl Units, start: usize) -> Option<(usize, usize)> {
+    let after = text.ascii(start, b"https://t.co/").or_else(|| text.ascii(start, b"http://t.co/"))?;
+    let slug = text.take(after, |unit| unit < 128 && (unit as u8).is_ascii_alphanumeric());
     if slug == after {
         return None;
     }
-    let end = if is(text, slug, '?') { query(text, slug + 1).unwrap_or(slug) } else { slug };
+    let end = if let Some((0x3F, next)) = text.step(slug) { query(text, next).unwrap_or(slug) } else { slug };
     Some((slug - after, end))
 }
 
 fn find(haystack: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     (from..=haystack.len().saturating_sub(needle.len())).find(|&index| haystack[index..].starts_with(needle))
+}
+
+fn ascii_parts(domain: &[u16]) -> impl Iterator<Item = Range<usize>> {
+    let mut end = 0;
+    ascii_domains(domain).into_iter().map(move |ascii| {
+        let piece = &domain[ascii.clone()];
+        let start = find(domain, piece, end).unwrap_or(ascii.start);
+        end = start + piece.len();
+        start..end
+    })
 }
 
 pub fn urls(text: &[u16]) -> Vec<Range<usize>> {
@@ -405,7 +470,7 @@ pub fn urls(text: &[u16]) -> Vec<Range<usize>> {
     let mut chains = Chains::new(text, false);
     let mut urls = vec![];
     let mut from = 0;
-    while let Some((before, found)) = next(&mut chains, from) {
+    while let Some((before, found)) = next(text, from..text.len(), &mut |index| chains.domain(index)) {
         from = found.url.end;
         if !valid(text, &found) {
             continue;
@@ -423,12 +488,8 @@ pub fn urls(text: &[u16]) -> Vec<Range<usize>> {
         }
         let domain = &text[found.domain.clone()];
         let mut last = None;
-        let mut end = 0;
-        for ascii in ascii_domains(domain) {
-            let piece = &domain[ascii.clone()];
-            let start = find(domain, piece, end).unwrap_or(ascii.start);
-            end = start + piece.len();
-            urls.push(found.domain.start + start..found.domain.start + end);
+        for range in ascii_parts(domain) {
+            urls.push(found.domain.start + range.start..found.domain.start + range.end);
             last = Some(urls.len() - 1);
         }
         if let Some(last) = last
