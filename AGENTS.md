@@ -33,7 +33,7 @@ Use rustup and the versions in [`rust-toolchain.toml`](rust-toolchain.toml), [`.
 bindgen_version="$(cargo pkgid --locked -p wasm-bindgen | cut -d@ -f2)"
 cargo install wasm-bindgen-cli --version "=$bindgen_version" --locked --root target/tools
 
-rustup toolchain install nightly-2026-11-10 --profile minimal --component miri,rust-src
+rustup toolchain install nightly-2026-11-20 --profile minimal --component miri,rust-src
 ```
 
 `xtask` finds wasm-bindgen in `target/tools/bin`; `WASM_BINDGEN` and `WASM_OPT` override executable paths. CI installation steps are in [ci.yml](.github/workflows/ci.yml).
@@ -50,7 +50,7 @@ cargo deny --locked check
 cargo deny --locked --manifest-path fuzz/Cargo.toml check
 cargo test --workspace --locked
 cargo package -p gsx-core --locked
-cargo +nightly-2026-11-10 miri test -p gsx-ffi --lib --locked
+cargo +nightly-2026-11-20 miri test -p gsx-ffi --lib --locked
 actionlint
 zizmor --offline .github/workflows
 shellcheck .github/ci/*.sh
@@ -95,8 +95,8 @@ cargo xtask bench --wasm
 cargo test-scaling
 cargo bench -p gsx-core --bench instructions
 mkdir -p fuzz/corpus/parse fuzz/corpus/project
-cargo +nightly-2026-11-10 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/gsx.dict -max_len=4096
-cargo +nightly-2026-11-10 fuzz run project fuzz/corpus/project fuzz/seeds/project -- -dict=fuzz/gsx.dict -max_total_time=60
+cargo +nightly-2026-11-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/gsx.dict -max_len=4096
+cargo +nightly-2026-11-20 fuzz run project fuzz/corpus/project fuzz/seeds/project -- -dict=fuzz/gsx.dict -max_total_time=60
 ```
 
 Benchmarks write JSON and Markdown under `testdata/bench/baseline/`, identified by commit and runtime. Instruction counts need Valgrind and a `gungraun-runner` matching `Cargo.lock`. Weekly fuzzing runs each target for 15 minutes with `fuzz/Cargo.lock` locked. New inputs go to the ignored `fuzz/corpus/`. The tracked seeds in `fuzz/seeds/` and the dictionary `fuzz/gsx.dict` start the fuzzers on `::time` formats, math, media figures and groups, thread facts, long paragraphs, blank line runs and nested containers. Each project seed is a fact header in the `arbitrary` layout of the target's `Input` followed by a parse seed. Run `node fuzz/seeds.mjs` after changing `fuzz/seeds/parse/` or `Input`.
