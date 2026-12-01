@@ -2,31 +2,76 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
   workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+    outputs:
+      signature_id:
+        value: ${{ jobs.sign.outputs.signature_id }}
 
 permissions: {}
+
+env:
+  PERFORMANCE_BASELINE: fb534d76ac3d76de5837013c7848e21170b0db06
 
 defaults:
   run:
     shell: bash --noprofile --norc -euo pipefail {0}
 
+concurrency:
+  group: >-
+    ${{ (github.event.action == 'edited' && !github.event.changes.base.ref.from && format('ci-metadata-{0}', github.run_id))
+        || (github.ref_type == 'tag' && format('ci-candidate-{0}-{1}', github.ref, github.sha))
+        || (github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number))
+        || format('ci-main-{0}', github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
-    name: Test
+  select:
+    name: Select
+    if: ${{ github.ref_type != 'tag' && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 50
-    concurrency:
-      group: ci-test-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    timeout-minutes: 1
     permissions:
       contents: read
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Select
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: python3 .github/ci/selection.py
+
+  test:
+    name: Test
+    if: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
     env:
       CARGO_INCREMENTAL: 0
+      CARGO_BUILD_WARNINGS: deny
+      RUSTDOCFLAGS: -D warnings
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,25 +79,17 @@ jobs:
           persist-credentials: false
 
       - name: Restore
-        id: restore
+        id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock', '.github/workflows/ci.yml') }}
-          restore-keys: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
-
-      - name: Setup
+            ~/.cargo/registry/index/
+          key: cargo-core-ubuntu-26.04-${{ runner.arch }}-native-wasm-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'fuzz/Cargo.lock') }}
+      - name: Rust
         run: |
-          rustup toolchain install
-          declared="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
-          if [[ "$(rustc --version)" != "rustc $declared "* ]]; then
-            echo "::error::effective Rust version does not match rust-toolchain.toml"
-            exit 1
-          fi
+          source .github/ci/tools.sh
+          setup_rust --component rustfmt,clippy --target wasm32-unknown-unknown
 
       - name: Format
         run: |
@@ -60,167 +97,146 @@ jobs:
           cargo fmt --manifest-path fuzz/Cargo.toml --all --check
 
       - name: Lint
-        env:
-          CARGO_BUILD_WARNINGS: deny
-          RUSTDOCFLAGS: -D warnings
         run: |
           cargo clippy --workspace --all-targets --locked
           cargo clippy -p gsx-core -p gsx-wasm --locked --target wasm32-unknown-unknown
-          cargo doc --workspace --no-deps --locked
 
-      - name: Policy
+      - name: Document
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Header
         run: cargo xtask header --check
-
-      - name: Install
-        env:
-          CARGO_DENY_SHA256: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
-          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          fetch() {
-            curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "$2" "$1"
-          }
-          mkdir -p "$RUNNER_TEMP/bin"
-          deny="$RUNNER_TEMP/cargo-deny.tar.gz"
-          fetch https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz "$deny"
-          echo "$CARGO_DENY_SHA256  $deny" | sha256sum -c - > /dev/null
-          tar -xzf "$deny" -C "$RUNNER_TEMP/bin" --strip-components 1 cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
-          leaks="$RUNNER_TEMP/gitleaks.tar.gz"
-          fetch https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz "$leaks"
-          echo "$GITLEAKS_SHA256  $leaks" | sha256sum -c - > /dev/null
-          tar -xzf "$leaks" -C "$RUNNER_TEMP/bin" gitleaks
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
-      - name: Audit
-        run: |
-          cargo deny --locked check
-          cargo deny --locked --manifest-path fuzz/Cargo.toml check
-
-      - name: Secrets
-        run: |
-          mkdir -p "$RUNNER_TEMP/source"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/source"
-          gitleaks dir --redact --no-banner --timeout 300 \
-            --max-target-megabytes 64 "$RUNNER_TEMP/source"
 
       - name: Test
         run: cargo test --workspace --locked
 
-      - name: Package
-        run: cargo package -p gsx-core --locked
-
-      - name: Setup
-        env:
-          MIRI_TOOLCHAIN: nightly-2026-11-10
+      - name: Install
         run: |
-          rustup toolchain install "$MIRI_TOOLCHAIN" --profile minimal --component miri,rust-src
-          echo "MIRI_TOOLCHAIN=$MIRI_TOOLCHAIN" >> "$GITHUB_ENV"
+          source .github/ci/tools.sh
+          tools="$RUNNER_TEMP/policy"
+          mkdir "$tools"
+          fetch_verified 'https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz' \
+            9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f "$tools/deny.tar.gz"
+          tar -xzf "$tools/deny.tar.gz" -C "$tools" --strip-components 1 cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
+          fetch_verified 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' \
+            551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$tools/leaks.tar.gz"
+          tar -xzf "$tools/leaks.tar.gz" -C "$tools" gitleaks
+          fetch_verified 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' \
+            8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$tools/actionlint.tar.gz"
+          tar -xzf "$tools/actionlint.tar.gz" -C "$tools" actionlint
+          fetch_verified 'https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz' \
+            3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43 "$tools/zizmor.tar.gz"
+          tar -xzf "$tools/zizmor.tar.gz" -C "$tools"
+          fetch_verified 'https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz' \
+            8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$tools/shellcheck.tar.xz"
+          tar -xJf "$tools/shellcheck.tar.xz" -C "$tools" --strip-components 1 shellcheck-v0.11.0/shellcheck
+          printf '%s\n' "$tools" >> "$GITHUB_PATH"
 
-      - name: Soundness
-        run: cargo "+$MIRI_TOOLCHAIN" miri test -p gsx-ffi --lib --locked
+      - name: Scan
+        run: |
+          mkdir "$RUNNER_TEMP/tracked"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/tracked"
+          "$RUNNER_TEMP/policy/gitleaks" dir --redact --no-banner --timeout 180 --max-target-megabytes 64 "$RUNNER_TEMP/tracked"
+
+      - name: Audit
+        run: |
+          deny="$RUNNER_TEMP/policy/cargo-deny"
+          "$deny" --locked fetch db
+          git -C "${CARGO_HOME:-$HOME/.cargo}"/advisory-dbs/advisory-db-* log -1 --format='RustSec revision %H (%cI)'
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path fuzz/Cargo.toml
+          "$deny" --locked --offline check
+          "$deny" --locked --offline --manifest-path fuzz/Cargo.toml check
+
+      - name: Workflows
+        run: |
+          actionlint
+          shellcheck -x .github/ci/*.sh
+          zizmor --offline --no-progress .github/workflows
+
+      - name: Package
+        id: package
+        run: |
+          cargo xtask package crate "$RUNNER_TEMP/package"
+          source .github/ci/tools.sh
+          package_upload_name "$RUNNER_TEMP/package/"*
+
+      - name: Upload
+        id: upload
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ runner.temp }}/package/*
+          archive: false
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
+          retention-days: 7
 
       - name: Save
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.restore.outputs.cache-primary-key }}
+            ~/.cargo/registry/index/
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   build:
     name: Build
-    needs: wheel
-    if: ${{ github.ref_type != 'tag' }}
-    runs-on: macos-26
-    timeout-minutes: 45
-    concurrency:
-      group: ci-build-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    needs: select
+    if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"build"')) }}
+    runs-on: xcode-27
+    timeout-minutes: 6
     permissions:
       contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Setup
-        run: rustup toolchain install
-
-      - name: Setup
-        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
-        with:
-          working-directory: packages/npm
-          node-version-file: ../../.nvmrc
-          install: false
-
-      - name: Restore
-        id: restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/tools/
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
-
-      - name: Install
-        env:
-          BINARYEN_SHA256: ad66da82ac13f163e424b1643f16c6dfcccc98b5966296b43e52d3cab04f84a8
+      - name: Rust
         run: |
-          archive="$RUNNER_TEMP/binaryen.tar.gz"
-          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "$archive" \
-            https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-arm64-macos.tar.gz
-          echo "$BINARYEN_SHA256  $archive" | shasum -a 256 -c - > /dev/null
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/binaryen-version_133/bin" >> "$GITHUB_PATH"
-          bindgen="$(cargo pkgid --locked -p wasm-bindgen)"
-          cargo install wasm-bindgen-cli --version "=${bindgen##*@}" --locked --root target/tools
-
-      - name: Download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: wheel-*
-          path: ${{ runner.temp }}/wheels
-          merge-multiple: true
-
-      - name: Test
-        run: cargo test --workspace --locked
+          source .github/ci/tools.sh
+          setup_rust --component rust-src --target aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Package
+        id: package
+        env:
+          CANDIDATE: ${{ github.ref_type == 'tag' }}
         run: |
-          cargo xtask dist "$RUNNER_TEMP/release" --wheels "$RUNNER_TEMP/wheels"
-          node packages/npm/test/startup.mjs packages/npm/dist/gsx.js
+          cargo xtask package swift "$RUNNER_TEMP/package" --replay
+          if [[ "$CANDIDATE" == true ]]; then
+            cargo xtask pin --check "$RUNNER_TEMP/package"
+          fi
+          source .github/ci/tools.sh
+          package_upload_name "$RUNNER_TEMP/package/"*
+
+      - name: Benchmark
+        if: ${{ contains(needs.select.outputs.jobs, '"build"') }}
+        run: bash .github/ci/measure.sh binding-smoke swift "$RUNNER_TEMP/package/"*.zip
 
       - name: Upload
-        if: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+        id: upload
+        if: ${{ github.event_name == 'push' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-set
-          path: ${{ runner.temp }}/release/
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ runner.temp }}/package/*
+          archive: false
           if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
           retention-days: 7
-          compression-level: 0
-
-      - name: Save
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/tools/
-          key: ${{ steps.restore.outputs.cache-primary-key }}
 
   wheel:
     name: Wheel (${{ matrix.platform }})
+    needs: select
+    if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"wheel"')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -246,12 +262,14 @@ jobs:
             rustup: aarch64-unknown-linux-musl
             rustup-sha256: 956deacdc27ab82ae7ac821d5d3e9e95e4795d476d17efe99743bb8531ca1031
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    concurrency:
-      group: ci-wheel-${{ matrix.platform }}-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    timeout-minutes: 6
     permissions:
       contents: read
+    outputs:
+      manylinux_2_28_x86_64: ${{ steps.record.outputs.manylinux_2_28_x86_64 }}
+      manylinux_2_28_aarch64: ${{ steps.record.outputs.manylinux_2_28_aarch64 }}
+      musllinux_1_2_x86_64: ${{ steps.record.outputs.musllinux_1_2_x86_64 }}
+      musllinux_1_2_aarch64: ${{ steps.record.outputs.musllinux_1_2_aarch64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -259,6 +277,7 @@ jobs:
           persist-credentials: false
 
       - name: Replay
+        id: replay
         env:
           IMAGE: ${{ matrix.image }}
           PLATFORM: ${{ matrix.platform }}
@@ -266,191 +285,654 @@ jobs:
           RUSTUP_SHA256: ${{ matrix.rustup-sha256 }}
         run: |
           docker run --rm --volume "$PWD:/io" --workdir /io \
-            --env PLATFORM --env RUSTUP --env RUSTUP_SHA256 --env GSX_PYTHON=/opt/python/cp314-cp314/bin/python \
-            "$IMAGE" sh -euc '
-              command -v zip > /dev/null || { command -v apk > /dev/null && apk add --quiet zip || dnf install --assumeyes --quiet zip; }
-              curl --fail --silent --show-error --location --proto "=https" --tlsv1.2 --output /tmp/rustup-init \
-                "https://static.rust-lang.org/rustup/archive/1.29.3/$RUSTUP/rustup-init"
-              echo "$RUSTUP_SHA256  /tmp/rustup-init" | sha256sum -c - > /dev/null
+            --env PLATFORM --env RUSTUP --env RUSTUP_SHA256 \
+            "$IMAGE" bash -euo pipefail -c '
+              source .github/ci/tools.sh
+              fetch_verified "https://static.rust-lang.org/rustup/archive/1.29.3/$RUSTUP/rustup-init" \
+                "$RUSTUP_SHA256" /tmp/rustup-init
               chmod +x /tmp/rustup-init
               /tmp/rustup-init -y --quiet --profile minimal --default-toolchain none --no-modify-path
-              PATH="$HOME/.cargo/bin:$PATH"
-              rustup toolchain install
-              cargo xtask replay python
-              wheel="$(ls packages/python/dist/*.whl)"
-              case "$wheel" in
-                *-py3-none-"$PLATFORM".whl) echo "$wheel" ;;
-                *) echo "::error::unexpected wheel name $wheel"; exit 1 ;;
-              esac
+              export PATH="$HOME/.cargo/bin:$PATH"
+              git config --global --add safe.directory /io
+              setup_rust --component rust-src
+              export GSX_PYTHON=/opt/python/cp310-cp310/bin/python
+              export GSX_REPLAY_PYTHON=/opt/python/cp314-cp314/bin/python
+              cargo xtask package python /io/target/ci-wheel --replay
+              wheel=$(basename target/ci-wheel/*.whl)
+              [[ "$wheel" == *"-py3-none-$PLATFORM.whl" ]]
             '
+          source .github/ci/tools.sh
+          package_upload_name target/ci-wheel/*.whl
 
       - name: Upload
+        id: upload
+        if: ${{ github.event_name == 'push' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wheel-${{ matrix.platform }}
-          path: packages/python/dist/*.whl
+          name: ${{ steps.replay.outputs.name }}
+          path: target/ci-wheel/*.whl
+          archive: false
           if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
           retention-days: 7
-          compression-level: 0
+
+      - name: Record
+        id: record
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          result=replayed
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            result=$(jq -cn --arg artifact_id "$ARTIFACT_ID" --arg artifact_digest "$ARTIFACT_DIGEST" '$ARGS.named')
+          fi
+          printf '%s=%s\n' "$PLATFORM" "$result" >> "$GITHUB_OUTPUT"
 
   instructions:
     name: Instructions
-    if: ${{ github.ref_type != 'tag' }}
+    needs: select
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"instructions"')) }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
-    concurrency:
-      group: ci-instructions-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    timeout-minutes: 7
     permissions:
       contents: read
-    env:
-      CALLGRIND_LIMITS: ir=1%
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Restore
-        id: restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: instructions-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: instructions-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
-
-      - name: Setup
-        run: |
-          rustup toolchain install
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends valgrind
-          gungraun="$(cargo pkgid --locked -p gungraun)"
-          cargo install --locked "gungraun-runner@${gungraun##*@}" --root target/tools
-          echo "$GITHUB_WORKSPACE/target/tools/bin" >> "$GITHUB_PATH"
-          echo "GUNGRAUN_HOME=$RUNNER_TEMP/gungraun" >> "$GITHUB_ENV"
-
       - name: Baseline
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: |
-          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}"; then
-            BASE="$(git rev-parse --verify --quiet 'HEAD^' || true)"
-          fi
-          if [ -z "$BASE" ]; then
-            echo "no parent commit to compare with"
-            exit 0
-          fi
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
-          cd "$RUNNER_TEMP/base"
-          if [ ! -f crates/gsx-core/benches/instructions.rs ]; then
-            echo "no instruction benches at $BASE"
-            exit 0
-          fi
-          rustup toolchain install
-          cargo bench -p gsx-core --bench instructions --locked -- --save-baseline=base
-
-      - name: Compare
-        run: |
-          status=0
-          cargo bench -p gsx-core --bench instructions --locked -- --baseline=base --callgrind-limits="$CALLGRIND_LIMITS" 2>&1 | tee "$RUNNER_TEMP/instructions.log" || status=$?
-          if [ "$status" -ne 3 ]; then
-            exit "$status"
-          fi
-          {
-            echo "### Instructions above ${CALLGRIND_LIMITS#ir=} of the base commit"
-            echo
-            echo '```text'
-            sed -n '/^Regressions:/,/^Gungraun result:/p' "$RUNNER_TEMP/instructions.log"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "::warning title=Instructions::Instruction counts grew by more than ${CALLGRIND_LIMITS#ir=}; the job summary lists the benchmarks"
-
-      - name: Save
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.restore.outputs.cache-primary-key }}
+          persist-credentials: false
+          ref: ${{ (github.ref_type == 'tag' && env.PERFORMANCE_BASELINE) || github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || env.PERFORMANCE_BASELINE }}
+          path: baseline
+      - name: Rust
+        run: |
+          source .github/ci/tools.sh
+          setup_rust --component rust-src
+
+      - name: Measure
+        env:
+          PERFORMANCE_BASELINE: ${{ steps.baseline.outputs.commit }}
+        run: bash .github/ci/instructions.sh
 
   fuzz:
     name: Fuzz
-    if: ${{ github.ref_type != 'tag' }}
+    needs: select
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"fuzz"')) }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
-    concurrency:
-      group: ci-fuzz-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    timeout-minutes: 7
     permissions:
       contents: read
-    env:
-      FUZZ_TOOLCHAIN: nightly-2026-11-10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Restore
-        id: restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/tools/
-            fuzz/target/
-          key: fuzz-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('fuzz/Cargo.lock', '.github/workflows/ci.yml') }}
-          restore-keys: fuzz-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
-
-      - name: Setup
-        run: |
-          rustup toolchain install
-          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
-
       - name: Install
         run: |
-          cargo install --locked cargo-fuzz@0.13.2 --root target/tools
-          echo "$GITHUB_WORKSPACE/target/tools/bin" >> "$GITHUB_PATH"
-
-      - name: Build
-        run: |
-          cargo fetch --locked --manifest-path fuzz/Cargo.toml
-          cargo "+$FUZZ_TOOLCHAIN" fuzz build
+          source .github/ci/tools.sh
+          tools="$RUNNER_TEMP/fuzz-tools"
+          mkdir "$tools"
+          fetch_verified 'https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz' \
+            b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c "$tools/cargo-fuzz.tar.gz"
+          tar -xzf "$tools/cargo-fuzz.tar.gz" -C "$tools"
+          binary=$(find "$tools" -type f -name cargo-fuzz)
+          [[ -x "$binary" ]]
+          printf '%s\n' "${binary%/*}" >> "$GITHUB_PATH"
+          rustup toolchain install nightly-2026-11-10 --no-self-update --profile minimal
+          cargo +nightly-2026-11-10 fetch --locked --manifest-path fuzz/Cargo.toml
 
       - name: Fuzz
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: |
-          mkdir -p fuzz/corpus/parse fuzz/corpus/project
-          cargo "+$FUZZ_TOOLCHAIN" fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/gsx.dict -max_len=4096 -max_total_time=60
-          cargo "+$FUZZ_TOOLCHAIN" fuzz run project fuzz/corpus/project fuzz/seeds/project -- -dict=fuzz/gsx.dict -max_total_time=60
+          mkdir -p fuzz/corpus/{parse,project}
+          cargo +nightly-2026-11-10 fuzz build
+          cargo +nightly-2026-11-10 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- \
+            -dict=fuzz/gsx.dict -max_total_time=60 -max_len=4096 > "$RUNNER_TEMP/parse.log" 2>&1 &
+          parse=$!
+          status=0
+          cargo +nightly-2026-11-10 fuzz run project fuzz/corpus/project fuzz/seeds/project -- \
+            -dict=fuzz/gsx.dict -max_total_time=60 || status=$?
+          wait "$parse" || status=$?
+          cat "$RUNNER_TEMP/parse.log"
+          [[ "$status" == 0 ]]
+          git diff --exit-code -- fuzz/Cargo.lock
 
-      - name: Artifacts
+      - name: Upload
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-artifacts
+          name: fuzz-artifacts-${{ github.run_attempt }}
           path: fuzz/artifacts/
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Save
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  miri:
+    name: Miri
+    needs: select
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"miri"')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/tools/
-            fuzz/target/
-          key: ${{ steps.restore.outputs.cache-primary-key }}
+          persist-credentials: false
+
+      - name: Rust
+        run: rustup toolchain install nightly-2026-11-10 --no-self-update --profile minimal --component miri,rust-src
+
+      - name: Miri
+        run: cargo +nightly-2026-11-10 miri test -p gsx-ffi --lib --locked
+
+  npm:
+    name: Npm
+    needs: select
+    if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"npm"')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Baseline
+        if: ${{ github.ref_type == 'tag' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.PERFORMANCE_BASELINE }}
+          path: baseline
+      - name: Rust
+        run: |
+          source .github/ci/tools.sh
+          setup_rust --component rust-src --target wasm32-unknown-unknown
+      - name: Node
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          working-directory: packages/npm
+          node-version-file: ../../.nvmrc
+          install: false
+
+      - name: Binaryen
+        run: |
+          source .github/ci/tools.sh
+          bin="$RUNNER_TEMP/wasm-tools"
+          mkdir -p "$bin"
+          bindgen=$(cargo pkgid --locked -p wasm-bindgen)
+          bindgen=${bindgen##*@}
+          if [[ "$bindgen" != 0.2.130 ]]; then
+            echo "::error::Verify and pin the wasm-bindgen $bindgen release archive"
+            exit 1
+          fi
+          binaryen='binaryen-version_133'
+          fetch_verified "https://github.com/WebAssembly/binaryen/releases/download/version_133/$binaryen-x86_64-linux.tar.gz" \
+            2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489 "$bin/binaryen.tar.gz"
+          tar -xzf "$bin/binaryen.tar.gz" -C "$bin"
+          export WASM_OPT="$bin/$binaryen/bin/wasm-opt"
+          archive="wasm-bindgen-$bindgen-x86_64-unknown-linux-musl"
+          fetch_verified "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$bindgen/$archive.tar.gz" \
+            9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f "$bin/bindgen.tar.gz"
+          tar -xzf "$bin/bindgen.tar.gz" -C "$bin" --strip-components 1 "$archive/wasm-bindgen"
+          printf 'WASM_OPT=%s\nWASM_BINDGEN=%s\n' "$WASM_OPT" "$bin/wasm-bindgen" >> "$GITHUB_ENV"
+
+      - name: Package
+        id: package
+        run: |
+          cargo xtask package npm "$RUNNER_TEMP/package" --replay
+          source .github/ci/tools.sh
+          package_upload_name "$RUNNER_TEMP/package/"*
+
+      - name: Measure
+        if: ${{ github.ref_type == 'tag' }}
+        id: measure
+        run: bash .github/ci/measure.sh wasm "$RUNNER_TEMP/package/"*.tgz
+
+      - name: Upload
+        if: ${{ !cancelled() && steps.measure.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-measurements-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/measurements/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload
+        id: upload
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ runner.temp }}/package/*
+          archive: false
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
+          retention-days: 7
+
+  python:
+    name: Wheel
+    needs: select
+    if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"python"')) }}
+    runs-on: xcode-27
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      environment: ${{ steps.package.outputs.environment }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          source .github/ci/tools.sh
+          setup_rust --component rust-src --target aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Python
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+          update-environment: false
+
+      - name: Package
+        id: package
+        env:
+          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
+          GSX_REPLAY_PYTHON: python3
+          CANDIDATE: ${{ github.ref_type == 'tag' }}
+        run: |
+          if [[ "$CANDIDATE" == true ]]; then
+            cargo xtask package python "$RUNNER_TEMP/package"
+            environment=$(cargo xtask macos-wheel-environment | jq -ce .)
+            printf 'environment=%s\n' "$environment" >> "$GITHUB_OUTPUT"
+          else
+            cargo xtask package python "$RUNNER_TEMP/package" --replay
+          fi
+          source .github/ci/tools.sh
+          package_upload_name "$RUNNER_TEMP/package/"*
+
+      - name: Benchmark
+        if: ${{ contains(needs.select.outputs.jobs, '"python"') }}
+        env:
+          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: bash .github/ci/measure.sh binding-smoke python "$RUNNER_TEMP/package/"*.whl
+
+      - name: Upload
+        id: upload
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ runner.temp }}/package/*
+          archive: false
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
+          retention-days: 7
+
+  rebuild:
+    name: Rebuild
+    if: ${{ github.ref_type == 'tag' }}
+    runs-on: xcode-27
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+      environment: ${{ steps.package.outputs.environment }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: rebuild
+
+      - name: Rust
+        working-directory: rebuild
+        run: |
+          source .github/ci/tools.sh
+          setup_rust --component rust-src --target aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Python
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+          update-environment: false
+
+      - name: Package
+        id: package
+        working-directory: rebuild
+        env:
+          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          cargo xtask package python "$RUNNER_TEMP/rebuild"
+          hash=$(sha256sum "$RUNNER_TEMP/rebuild/"*.whl)
+          environment=$(cargo xtask macos-wheel-environment | jq -ce .)
+          printf 'sha256=%s\nenvironment=%s\n' "${hash%% *}" "$environment" >> "$GITHUB_OUTPUT"
+
+  native:
+    name: Native
+    needs: select
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"native"')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Baseline
+        if: ${{ github.ref_type == 'tag' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.PERFORMANCE_BASELINE }}
+          path: baseline
+      - name: Rust
+        run: |
+          source .github/ci/tools.sh
+          setup_rust --component rust-src
+
+      - name: Scaling
+        if: ${{ github.ref_type != 'tag' }}
+        run: cargo test-scaling
+
+      - name: Measure
+        if: ${{ github.ref_type == 'tag' }}
+        id: measure
+        run: bash .github/ci/measure.sh native
+
+      - name: Upload
+        if: ${{ !cancelled() && steps.measure.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-measurements-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/measurements/
+          if-no-files-found: error
+          retention-days: 7
+
+  bindings:
+    name: Bindings
+    needs: [build, python, rebuild]
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.build.result == 'success'
+          && needs.python.result == 'success' && needs.rebuild.result == 'success' }}
+    runs-on: xcode-27
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.PERFORMANCE_BASELINE }}
+          path: baseline
+      - name: Rust
+        run: |
+          source .github/ci/tools.sh
+          setup_rust --component rust-src --target aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Node
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          working-directory: packages/npm
+          node-version-file: ../../.nvmrc
+          install: false
+      - name: Python
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+          update-environment: false
+      - name: Download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }},${{ needs.python.outputs.artifact_id }}
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Compare
+        env:
+          WHEEL_SHA256: ${{ needs.python.outputs.artifact_digest }}
+          REBUILD_SHA256: ${{ needs.rebuild.outputs.sha256 }}
+          WHEEL_ENVIRONMENT: ${{ needs.python.outputs.environment }}
+          REBUILD_ENVIRONMENT: ${{ needs.rebuild.outputs.environment }}
+        run: |
+          if [[ -z "$WHEEL_ENVIRONMENT" || "$WHEEL_ENVIRONMENT" != "$REBUILD_ENVIRONMENT" ]]; then
+            printf 'Python environment %s\nRebuild environment %s\n' "$WHEEL_ENVIRONMENT" "$REBUILD_ENVIRONMENT"
+            echo '::error::macOS wheel build environments differ. Re-run all jobs in this Release run to rebuild both wheels.'
+            exit 1
+          fi
+          hash=$(sha256sum "$RUNNER_TEMP/packages/"*.whl)
+          if [[ "${hash%% *}" != "$WHEEL_SHA256" || "$WHEEL_SHA256" != "$REBUILD_SHA256" ]]; then
+            echo "::error::macOS wheel rebuild digest differs from the canonical artifact"
+            exit 1
+          fi
+          printf 'Reproduced macOS wheel %s in %s\n' "$WHEEL_SHA256" "$WHEEL_ENVIRONMENT"
+
+      - name: Replay
+        env:
+          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
+          GSX_REPLAY_PYTHON: python3
+        run: cargo xtask verify-package python "$RUNNER_TEMP/packages/"*.whl
+
+      - name: Measure
+        id: measure
+        env:
+          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: bash .github/ci/measure.sh macos "$RUNNER_TEMP/packages/"*.zip "$RUNNER_TEMP/packages/"*.whl
+
+      - name: Upload
+        if: ${{ !cancelled() && steps.measure.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binding-measurements-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/measurements/
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: Assemble
+    needs: [test, build, wheel, npm, python]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.test.result == 'success'
+          && needs.build.result == 'success' && needs.wheel.result == 'success'
+          && needs.npm.result == 'success' && needs.python.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - name: Scope
+        if: ${{ github.ref_type == 'tag' }}
+        id: scope
+        env:
+          JOB_CONTEXT: ${{ toJSON(job) }}
+        run: |
+          jq -er '
+            select(.workflow_ref == "meritt/gsx.rs/.github/workflows/ci.yml@refs/heads/main")
+            | .workflow_sha | select(test("^[0-9a-f]{40}$")) | "definition=\(.)"
+          ' <<< "$JOB_CONTEXT" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.scope.outputs.definition || github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /xtask/release.py
+            /xtask/wheel-platforms.txt
+
+      - name: Source
+        if: ${{ github.ref_type == 'tag' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: release-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /Cargo.toml
+
+      - name: Prepare
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          SOURCE_DIRECTORY: ${{ github.ref_type == 'tag' && 'release-source' || '.' }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          artifact_ids=$(python3 -I xtask/release.py prepare-assembly --source-directory "$SOURCE_DIRECTORY" \
+            "$RUNNER_TEMP/release-manifest.json")
+          printf 'artifact_ids=%s\n' "$artifact_ids" >> "$GITHUB_OUTPUT"
+
+      - name: Download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.prepare.outputs.artifact_ids }}
+          path: ${{ runner.temp }}/downloads
+          skip-decompress: true
+
+      - name: Assemble
+        run: >-
+          python3 -I xtask/release.py assemble "$RUNNER_TEMP/release-manifest.json"
+          "$RUNNER_TEMP/downloads" "$RUNNER_TEMP/release"
+
+      - name: Upload
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.ref_type == 'tag' && format('release-set-{0}', github.run_attempt) || 'release-set' }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          overwrite: ${{ github.ref_type != 'tag' && github.run_attempt > 1 }}
+          retention-days: ${{ github.ref_type == 'tag' && 31 || 7 }}
+          compression-level: 0
+
+  sign:
+    name: Sign
+    needs: [assemble, miri, fuzz, instructions, native, bindings]
+    if: ${{ !cancelled() && github.ref_type == 'tag' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      signature_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Verdict
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -er '
+            [to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"]
+            | if length == 0 then "Required candidate checks passed" else error(join(", ")) end
+          ' <<< "$NEEDS"
+
+      - name: Scope
+        id: scope
+        env:
+          JOB_CONTEXT: ${{ toJSON(job) }}
+        run: |
+          jq -er '
+            select(.workflow_ref == "meritt/gsx.rs/.github/workflows/ci.yml@refs/heads/main")
+            | .workflow_sha | select(test("^[0-9a-f]{40}$")) | "definition=\(.)"
+          ' <<< "$JOB_CONTEXT" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: meritt/gsx.rs
+          ref: ${{ steps.scope.outputs.definition }}
+          persist-credentials: false
+
+      - name: Prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SET_ID: ${{ needs.assemble.outputs.artifact_id }}
+          SET_DIGEST: ${{ needs.assemble.outputs.artifact_digest }}
+          DEFINITION: ${{ steps.scope.outputs.definition }}
+          JOB_CONTEXT: ${{ toJSON(job) }}
+          VERSION: ${{ inputs.version }}
+          TAG_IDENTITY: ${{ inputs.tag }}
+        run: python3 .github/ci/promotion.py prepare-signature "$RUNNER_TEMP"
+
+      - name: Attest
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/release-manifest.json
+          predicate-type: https://github.com/meritt/gsx.rs/attestations/release-set/v1
+          predicate-path: ${{ runner.temp }}/predicate.json
+          create-storage-record: false
+
+      - name: Bundle
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          mkdir "$RUNNER_TEMP/signature"
+          cp "$BUNDLE_PATH" "$RUNNER_TEMP/signature/release-manifest.sigstore.json"
+
+      - name: Upload
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-signature
+          path: ${{ runner.temp }}/signature/
+          if-no-files-found: error
+          retention-days: 31
+
+  verdict:
+    name: ${{ (github.event.action == 'edited' && !github.event.changes.base.ref.from) && 'Metadata' || 'Verdict' }}
+    needs: [select, test, build, wheel, npm, python, miri, instructions, fuzz, native, assemble]
+    if: ${{ always() && github.ref_type != 'tag' && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 1
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verdict
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/ci/selection.py verdict
