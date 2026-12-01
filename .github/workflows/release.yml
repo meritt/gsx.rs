@@ -78,6 +78,11 @@ jobs:
       - name: Publish
         run: |
           if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == true ]]; then
+            commit=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+            if [[ "$commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::$TAG points to $commit, not $GITHUB_SHA"
+              exit 1
+            fi
             gh release edit "$TAG" --draft=false --latest
           fi
 
