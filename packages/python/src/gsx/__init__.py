@@ -289,7 +289,7 @@ _lib.gsx_is_media_id.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
 _lib.gsx_is_media_id.restype = ctypes.c_bool
 _lib.gsx_media_id_pattern.argtypes = []
 _lib.gsx_media_id_pattern.restype = ctypes.c_char_p
-for _bound in (_lib.gsx_media_id_max_bytes, _lib.gsx_media_group_min, _lib.gsx_media_group_max):
+for _bound in (_lib.gsx_media_id_max_bytes, _lib.gsx_media_group_min, _lib.gsx_media_group_max, _lib.gsx_fact_max_items):
     _bound.argtypes = []
     _bound.restype = ctypes.c_size_t
 
@@ -298,6 +298,7 @@ MEDIA_ID_MAX_BYTES: int = _lib.gsx_media_id_max_bytes()
 MEDIA_GROUP_MIN: int = _lib.gsx_media_group_min()
 MEDIA_GROUP_MAX: int = _lib.gsx_media_group_max()
 MEDIA_ID_PATTERN: str = _lib.gsx_media_id_pattern().decode()
+_FACT_MAX_ITEMS = _lib.gsx_fact_max_items()
 
 
 class Range(NamedTuple):
@@ -795,6 +796,36 @@ def _limit(value: Optional[int], name: str) -> int:
     return value
 
 
+def _ill_formed_encoding(text: Optional[str], data: Optional[bytes]) -> bool:
+    if data is None or type(text) is str:
+        return False
+    try:
+        bytes.decode(data, "utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def _item(item: MediaFact, *, check_encoding: bool = False) -> tuple[_MediaFact, bool]:
+    if item.format not in _FORMATS:
+        raise ValueError("facts.items format must be 'image', 'gif', 'video' or 'audio'")
+    ident = item.id
+    id_ = _utf8(ident, "facts.items.id")
+    alt_text = item.alt
+    alt = _opt_utf8(alt_text, "facts.items.alt")
+    entry = _MediaFact(
+        id_,
+        bytes.__len__(id_),
+        _FORMATS[item.format],
+        alt,
+        0 if alt is None else bytes.__len__(alt),
+        _flag(item.spoiler, "facts.items.spoiler"),
+        _flag(item.inline, "facts.items.inline"),
+    )
+    malformed = check_encoding and (_ill_formed_encoding(ident, id_) or _ill_formed_encoding(alt_text, alt))
+    return entry, malformed
+
+
 def _facts(facts: Facts) -> _Facts:
     if facts.media not in _KINDS:
         raise ValueError("facts.media must be 'image', 'video', 'gif', 'audio' or None")
@@ -809,22 +840,27 @@ def _facts(facts: Facts) -> _Facts:
     target_url = _opt_utf8(facts.target_url, "facts.target_url")
     spoiler_text = _opt_utf8(facts.spoiler_text, "facts.spoiler_text")
     entities_allowed = _flag(facts.entities_allowed, "facts.entities_allowed")
-    listed = () if facts.items is None else tuple(facts.items)
-    items = None if facts.items is None else (_MediaFact * len(listed))()
-    for index, item in enumerate(listed):
-        if item.format not in _FORMATS:
-            raise ValueError("facts.items format must be 'image', 'gif', 'video' or 'audio'")
-        id_ = _utf8(item.id, "facts.items.id")
-        alt = _opt_utf8(item.alt, "facts.items.alt")
-        items[index] = _MediaFact(
-            id_,
-            len(id_),
-            _FORMATS[item.format],
-            alt,
-            0 if alt is None else len(alt),
-            _flag(item.spoiler, "facts.items.spoiler"),
-            _flag(item.inline, "facts.items.inline"),
-        )
+    given = facts.items
+    listed: Sequence[MediaFact]
+    if given is None:
+        listed = ()
+    elif type(given) is list or type(given) is tuple:
+        listed = tuple(given)
+    else:
+        listed = [item for item in given]
+    item_count = len(listed)
+    items = None
+    if item_count > _FACT_MAX_ITEMS:
+        for item in listed:
+            entry, malformed = _item(item, check_encoding=items is None)
+            if malformed:
+                items = (_MediaFact * 1)(entry)
+                item_count = len(items)
+            del entry
+    elif given is not None:
+        items = (_MediaFact * item_count)()
+        for index, item in enumerate(listed):
+            items[index], _ = _item(item)
     return _Facts(
         _KINDS[facts.media],
         facts.media_count,
@@ -839,7 +875,7 @@ def _facts(facts: Facts) -> _Facts:
         _limit(facts.description_limit, "facts.description_limit"),
         entities_allowed,
         items,
-        len(listed),
+        item_count,
         _limit(facts.hashtag_limit, "facts.hashtag_limit"),
         spoiler_text,
         0 if spoiler_text is None else len(spoiler_text),

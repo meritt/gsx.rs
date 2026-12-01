@@ -1,5 +1,5 @@
 use gsx_core::document::{self, Media};
-use gsx_core::project::{Facts, Format, MediaFact, MediaKind, Overflow, Placement, Target};
+use gsx_core::project::{FACT_MAX_ITEMS, Facts, Format, MediaFact, MediaKind, Overflow, Placement, Target};
 use gsx_core::source::Limit;
 use gsx_core::{targets, wire};
 use std::cell::RefCell;
@@ -53,6 +53,11 @@ fn strings(values: &[JsValue]) -> Vec<Option<String>> {
     values.iter().map(JsValue::as_string).collect()
 }
 
+#[cold]
+fn invalid_enum(name: &str, value: u8, valid: &str) -> JsError {
+    JsError::new(&format!("{name} {value} is not {valid}"))
+}
+
 fn run(len: usize, ids: &[String], covers: &[JsValue], call: fn(&[u8], &[Media]) -> String) -> Result<String, JsError> {
     let covers = strings(covers);
     let media = media(ids, &covers)?;
@@ -95,23 +100,27 @@ pub fn project(
     item_alts: Vec<JsValue>,
     item_flags: Vec<u8>,
 ) -> Result<String, JsError> {
-    let covers = strings(&covers);
     let target = resolve(target)?;
     let n = item_ids.len();
     if item_formats.len() != n || item_alts.len() != n || item_flags.len() != n {
         return Err(JsError::new("media fact arrays differ in length"));
     }
-    let alts = strings(&item_alts);
-    let mut items = Vec::with_capacity(n);
-    for (((id, &format), alt), &flags) in item_ids.iter().zip(&item_formats).zip(&alts).zip(&item_flags) {
+    let count_items = if listed { n as u64 } else { 0 };
+    let keep = listed && n <= FACT_MAX_ITEMS;
+    let alts = if keep { strings(&item_alts) } else { Vec::new() };
+    let mut fields = item_ids.iter().zip(&item_flags).zip(&alts);
+    let mut items = Vec::with_capacity(alts.len());
+    for format in item_formats {
         let format = match format {
             0 => Format::Image,
             1 => Format::Gif,
             2 => Format::Video,
             3 => Format::Audio,
-            other => return Err(JsError::new(&format!("media format {other} is not 0, 1, 2 or 3"))),
+            other => return Err(invalid_enum("media format", other, "0, 1, 2 or 3")),
         };
-        items.push(MediaFact { id, format, alt: alt.as_deref(), spoiler: flags & 1 != 0, inline: flags & 2 != 0 });
+        if let Some(((id, &flags), alt)) = fields.next() {
+            items.push(MediaFact { id, format, alt: alt.as_deref(), spoiler: flags & 1 != 0, inline: flags & 2 != 0 });
+        }
     }
     let facts = Facts {
         media: match kind {
@@ -120,7 +129,7 @@ pub fn project(
             2 => Some(MediaKind::Video),
             3 => Some(MediaKind::Gif),
             4 => Some(MediaKind::Audio),
-            _ => return Err(JsError::new(&format!("media kind {kind} is not 0, 1, 2, 3 or 4"))),
+            _ => return Err(invalid_enum("media kind", kind, "0, 1, 2, 3 or 4")),
         },
         media_count: count as usize,
         placement: match placement {
@@ -128,7 +137,7 @@ pub fn project(
             1 => Some(Placement::Post),
             2 => Some(Placement::Reel),
             3 => Some(Placement::Story),
-            _ => return Err(JsError::new(&format!("placement {placement} is not 0, 1, 2 or 3"))),
+            _ => return Err(invalid_enum("placement", placement, "0, 1, 2 or 3")),
         },
         title: title.as_deref(),
         target_url: target_url.as_deref(),
@@ -141,16 +150,23 @@ pub fn project(
         overflow: match overflow {
             0 => Overflow::Truncate,
             1 => Overflow::Thread,
-            _ => return Err(JsError::new(&format!("overflow {overflow} is not 0 or 1"))),
+            _ => return Err(invalid_enum("overflow", overflow, "0 or 1")),
         },
         entities_allowed,
         items: listed.then_some(&items[..]),
     };
-    if let Some(error) = wire::refused(&facts) {
+    if let Some(error) = wire::refused_items(count_items).or_else(|| wire::refused(&facts)) {
         return Err(JsError::new(&error));
     }
+    let covers = strings(&covers);
     let media = media(&ids, &covers)?;
     text(len, |text| Ok(wire::project(text, &media, target, &facts)))
+}
+
+#[wasm_bindgen(js_name = refusedItems)]
+pub fn refused_items(count: f64, target: &str) -> Result<(), JsError> {
+    resolve(target)?;
+    wire::refused_items(count as u64).map_or(Ok(()), |error| Err(JsError::new(&error)))
 }
 
 #[wasm_bindgen]

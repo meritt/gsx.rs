@@ -1,8 +1,9 @@
 mod support;
 
 use gsx_core::document::{Code, Details, Error, Kind, Limit, MarkerKind, Provenance, Range, Scheme, Severity, parse};
-use std::time::{Duration, Instant};
-use support::bench::Bench;
+use support::bench::{BENCH_SCALE_DIVISORS, Bench};
+
+use support::timing::relative_cost;
 
 fn too_complex(text: &str) -> Option<(Limit, u32, u32)> {
     match parse(text, &[]) {
@@ -118,6 +119,18 @@ fn binds_math_literals_before_other_inline_constructs() {
         let start = text.find('$').unwrap();
         let end = text[start + 1..].find('$').unwrap() + start + 2;
         assert_eq!(math, [&text[start..end]], "{text}");
+    }
+}
+
+#[test]
+fn keeps_math_state_out_of_labels_and_links() {
+    for (text, rest) in
+        [("$[][]", "[][]"), ("$x$[][]", "[][]"), ("$x$ https://", " https://"), ("$x$ http://.", " http://.")]
+    {
+        let document = parse(text, &[]).unwrap();
+        let last = document.children()[0].children.last().unwrap();
+        assert_eq!(document.source(last.range), rest, "{text}");
+        assert!(matches!(last.kind, Kind::Text { .. }), "{text}");
     }
 }
 
@@ -357,180 +370,394 @@ fn parses_labels_across_lines_and_bare_references() {
     }
 }
 
-fn seconds_per_byte(text: &str) -> f64 {
-    let mut best = f64::MAX;
-    for _ in 0..3 {
-        let start = Instant::now();
-        let mut runs = 0_u32;
-        while runs == 0 || start.elapsed() < Duration::from_millis(5) {
-            let _ = parse(text, &[]);
-            runs += 1;
-        }
-        best = best.min(start.elapsed().as_secs_f64() / f64::from(runs) / text.len() as f64);
+fn parse_growth(inputs: [&str; 2]) -> f64 {
+    relative_cost(inputs.map(str::len), |side| parse(inputs[side], &[]).unwrap())
+}
+
+const UNMATCHED_PAIRS: [usize; 2] = [2000, 8000];
+
+fn unmatched_pairs(times: usize) -> String {
+    "==a ".repeat(times) + &"b|| ".repeat(times)
+}
+
+#[test]
+fn keeps_unmatched_paired_sequences_literal() {
+    for size in UNMATCHED_PAIRS {
+        let markdown = unmatched_pairs(size);
+        let document = parse(&markdown, &[]).unwrap();
+        let [paragraph] = document.children() else { panic!("expected one paragraph at {size}") };
+        assert_eq!(paragraph.kind, Kind::Paragraph);
+        assert!(paragraph.children.iter().all(|node| matches!(node.kind, Kind::Text { .. })));
+        assert_eq!(document.source(paragraph.range).trim_end(), markdown.trim_end());
+        assert_eq!(document.markers(), []);
+        assert_eq!(document.diagnostics(), []);
     }
-    best
 }
 
 #[test]
-fn parses_unmatched_paired_sequences_in_linear_time() {
-    let text = |times: usize| "==a ".repeat(times) + &"b|| ".repeat(times);
-    let growth = seconds_per_byte(&text(8000)) / seconds_per_byte(&text(2000));
-    assert!(growth <= 2.5, "{growth:.1}");
+#[ignore = "run cargo test-scaling"]
+fn timing_parses_unmatched_paired_sequences() {
+    let inputs = UNMATCHED_PAIRS.map(unmatched_pairs);
+    let growth = parse_growth(inputs.each_ref().map(String::as_str));
+    assert!(growth <= 2.5, "unmatched pairs cost {growth:.1} times more per byte at four times the size");
+}
+
+const HTML_BLOCKS: [usize; 2] = [400, 1600];
+const HTML_PAIRS: [&str; 2] = ["<a>\n\n</A>\n\n", "</a>\n\n</A>\n\n"];
+
+fn mismatched_html_blocks(times: usize) -> String {
+    "<a>\n\n<B>\n\n</c>\n\n</b>\n\n</c>\n\n".repeat(times)
+}
+
+fn html_before_media(pair: &str) -> String {
+    pair.repeat(2000) + &"::media{id=\"x\"}\n".repeat(8000)
 }
 
 #[test]
-fn pairs_html_blocks_in_linear_time() {
-    let blocks = |times: usize| "<a>\n\n<B>\n\n</c>\n\n</b>\n\n</c>\n\n".repeat(times);
-    assert!(parse(&blocks(1600), &[]).is_ok());
-    let growth = seconds_per_byte(&blocks(1600)) / seconds_per_byte(&blocks(400));
+fn keeps_html_blocks_and_media_sources() {
+    for size in HTML_BLOCKS {
+        let markdown = mismatched_html_blocks(size);
+        let document = parse(&markdown, &[]).unwrap();
+        assert!(document.diagnostics().is_empty(), "{size}");
+        assert_eq!(document.children().first().unwrap().range.start, 0);
+        assert_eq!(document.children().last().unwrap().range.end, markdown.trim_end().len() as u32);
+    }
+    for pair in HTML_PAIRS {
+        let markdown = html_before_media(pair);
+        let document = parse(&markdown, &[]).unwrap();
+        let mut unknown = 0;
+        let mut duplicates = 0;
+        for diagnostic in document.diagnostics() {
+            match diagnostic.code {
+                Code::MediaReferenceUnknown => unknown += 1,
+                Code::MediaReferenceDuplicate => duplicates += 1,
+                code => panic!("unexpected {code:?} for {pair:?}"),
+            }
+            assert_eq!(document.source(diagnostic.range), MEDIA_DIRECTIVE);
+        }
+        assert_eq!((unknown, duplicates), (8000, 7999), "{pair:?}");
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_pairs_html_blocks() {
+    let inputs = HTML_BLOCKS.map(mismatched_html_blocks);
+    let growth = parse_growth(inputs.each_ref().map(String::as_str));
     assert!(growth <= 2.5, "pairing costs {growth:.1} times more per byte at four times the size");
 
-    let media = |pair: &str| pair.repeat(2000) + &"::media{id=\"x\"}\n".repeat(8000);
-    let (paired, unpaired) = (media("<a>\n\n</A>\n\n"), media("</a>\n\n</A>\n\n"));
-    assert!(parse(&paired, &[]).is_ok() && parse(&unpaired, &[]).is_ok());
-    let ratio = seconds_per_byte(&paired) / seconds_per_byte(&unpaired);
+    let [paired, unpaired] = HTML_PAIRS.map(html_before_media);
+    let ratio = parse_growth([&unpaired, &paired]);
     assert!(ratio <= 2.0, "media directives after paired blocks cost {ratio:.1} times more per byte");
 }
 
-#[test]
-fn resolves_media_directives_on_one_line_in_linear_time() {
-    let line = |name: &str, directive: &str, times: usize| match name {
+const MEDIA_LINES: [&str; 3] = ["joined", "separated", "after text"];
+const MEDIA_LINE_SIZES: [usize; 2] = [4000, 16000];
+const MEDIA_DIRECTIVE: &str = "::media{id=\"x\"}";
+const INVALID_MEDIA_DIRECTIVE: &str = "::media{id=\"\"}";
+
+fn media_line(name: &str, directive: &str, times: usize) -> String {
+    match name {
         "joined" => directive.repeat(times),
         "separated" => format!("{directive} ").repeat(times),
         _ => "a ".repeat(times) + &directive.repeat(times / 2),
-    };
-    for name in ["joined", "separated", "after text"] {
-        let (valid, invalid) = (line(name, "::media{id=\"x\"}", 16000), line(name, "::media{id=\"\"}", 16000));
-        let codes: Vec<Code> =
-            parse(&valid, &[]).unwrap().diagnostics().iter().map(|diagnostic| diagnostic.code).collect();
-        assert_eq!(codes, vec![Code::MediaReferenceContextUnsupported; valid.matches("::").count()], "{name}");
-        let cost = seconds_per_byte(&valid);
-        let growth = cost / seconds_per_byte(&line(name, "::media{id=\"x\"}", 4000));
-        let ratio = cost / seconds_per_byte(&invalid);
+    }
+}
+
+#[test]
+fn diagnoses_media_directives_on_one_line() {
+    for name in MEDIA_LINES {
+        for (directive, size, code) in [
+            (MEDIA_DIRECTIVE, MEDIA_LINE_SIZES[0], Code::MediaReferenceContextUnsupported),
+            (MEDIA_DIRECTIVE, MEDIA_LINE_SIZES[1], Code::MediaReferenceContextUnsupported),
+            (INVALID_MEDIA_DIRECTIVE, MEDIA_LINE_SIZES[1], Code::MediaDirectiveInvalid),
+        ] {
+            let markdown = media_line(name, directive, size);
+            let document = parse(&markdown, &[]).unwrap();
+            assert_eq!(document.diagnostics().len(), markdown.matches("::").count(), "{name}");
+            for diagnostic in document.diagnostics() {
+                assert_eq!(diagnostic.code, code, "{name}");
+                assert_eq!(document.source(diagnostic.range), directive, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_resolves_media_directives_on_one_line() {
+    for name in MEDIA_LINES {
+        let [small, large] = MEDIA_LINE_SIZES.map(|size| media_line(name, MEDIA_DIRECTIVE, size));
+        let invalid = media_line(name, INVALID_MEDIA_DIRECTIVE, MEDIA_LINE_SIZES[1]);
+        let growth = parse_growth([&small, &large]);
+        let ratio = parse_growth([&invalid, &large]);
         assert!(growth <= 2.5, "{name} directives cost {growth:.1} times more per byte at four times the size");
         assert!(ratio <= 2.0, "{name} directives cost {ratio:.1} times more per byte than invalid ones");
     }
 }
 
-#[test]
-fn literalizes_labels_across_nodes_in_linear_time() {
-    let shape = |name: &str, times: usize, open: bool| match name {
+const LABEL_SHAPES: [&str; 3] = ["ending in code", "before unaligned text", "after unaligned text"];
+const LABEL_SIZES: [usize; 2] = [1000, 4000];
+
+fn label_shape(name: &str, times: usize, open: bool) -> String {
+    match name {
         "ending in code" => "[`c`".repeat(times) + if open { "  `]`" } else { "][`]`" },
         "before unaligned text" => {
             "[`c`".repeat(times) + if open { "  x &#10;" } else { "][x]&#10;" } + &"a".repeat(times * 16)
         }
         _ => "&#10;[`c`".repeat(times) + if open { "  x " } else { "][x]" } + &"a".repeat(times * 16),
-    };
-    for name in ["ending in code", "before unaligned text", "after unaligned text"] {
-        let (labels, open) = (shape(name, 4000, false), shape(name, 4000, true));
-        assert!(parse(&labels, &[]).is_ok() && parse(&open, &[]).is_ok(), "{name}");
-        let cost = seconds_per_byte(&labels);
-        let growth = cost / seconds_per_byte(&shape(name, 1000, false));
-        let ratio = cost / seconds_per_byte(&open);
+    }
+}
+
+#[test]
+fn literalizes_labels_across_nodes() {
+    for name in LABEL_SHAPES {
+        for (size, open) in [(LABEL_SIZES[0], false), (LABEL_SIZES[1], false), (LABEL_SIZES[1], true)] {
+            let markdown = label_shape(name, size, open);
+            let document = parse(&markdown, &[]).unwrap();
+            let first = &document.children()[0];
+            assert_eq!(document.source(first.range), markdown, "{name}");
+            assert_eq!(
+                first
+                    .children
+                    .iter()
+                    .filter(|node| matches!(&node.kind, Kind::InlineCode { value } if value == "c"))
+                    .count(),
+                size,
+                "{name}"
+            );
+            assert!(first.children.iter().all(|node| !matches!(node.kind, Kind::Link { .. })), "{name}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_literalizes_labels_across_nodes() {
+    for name in LABEL_SHAPES {
+        let [small, large] = LABEL_SIZES.map(|size| label_shape(name, size, false));
+        let open = label_shape(name, LABEL_SIZES[1], true);
+        let growth = parse_growth([&small, &large]);
+        let ratio = parse_growth([&open, &large]);
         assert!(growth <= 2.5, "labels {name} cost {growth:.1} times more per byte at four times the size");
         assert!(ratio <= 2.0, "labels {name} cost {ratio:.1} times more per byte than unclosed ones");
     }
 }
 
-#[test]
-fn refuses_reserved_time_directives_in_linear_time() {
-    let line = |name: &str, form: &str, times: usize| match form {
+const TIME_FORMS: [&str; 4] = ["labels", "quoted labels", "attributes", "labels before text"];
+const TIME_SIZES: [usize; 2] = [1000, 4000];
+
+fn broken_directives(name: &str, form: &str, times: usize) -> String {
+    match form {
         "labels" => format!("::{name}[a").repeat(times),
         "quoted labels" => format!("::{name}[' ").repeat(times),
         "attributes" => format!("::{name}[a]{{").repeat(times),
         _ => format!("::{name}[").repeat(times) + &"a".repeat(times * 16),
-    };
-    for form in ["labels", "quoted labels", "attributes", "labels before text"] {
-        let (time, other) = (line("time", form, 4000), line("tame", form, 4000));
-        let ends: Vec<(Code, u32)> = parse(&time, &[])
-            .unwrap()
-            .diagnostics()
-            .iter()
-            .map(|diagnostic| (diagnostic.code, diagnostic.range.end))
-            .collect();
-        assert_eq!(ends, vec![(Code::MarkdownMalformed, time.len() as u32); 4000], "{form}");
-        let cost = seconds_per_byte(&time);
-        let growth = cost / seconds_per_byte(&line("time", form, 1000));
-        let ratio = cost / seconds_per_byte(&other);
+    }
+}
+
+#[test]
+fn refuses_reserved_time_directives() {
+    for form in TIME_FORMS {
+        for size in TIME_SIZES {
+            let markdown = broken_directives("time", form, size);
+            let document = parse(&markdown, &[]).unwrap();
+            assert_eq!(document.diagnostics().len(), size, "{form}");
+            for diagnostic in document.diagnostics() {
+                assert_eq!(diagnostic.code, Code::MarkdownMalformed, "{form}");
+                assert_eq!(diagnostic.range.end, markdown.len() as u32, "{form}");
+                assert!(document.source(diagnostic.range).starts_with("::time"), "{form}");
+            }
+        }
+        let other = broken_directives("tame", form, TIME_SIZES[1]);
+        assert!(parse(&other, &[]).unwrap().diagnostics().is_empty(), "{form}");
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_refuses_reserved_time_directives() {
+    for form in TIME_FORMS {
+        let [small, large] = TIME_SIZES.map(|size| broken_directives("time", form, size));
+        let other = broken_directives("tame", form, TIME_SIZES[1]);
+        let growth = parse_growth([&small, &large]);
+        let ratio = parse_growth([&other, &large]);
         assert!(growth <= 2.5, "{form} cost {growth:.1} times more per byte at four times the size");
         assert!(ratio <= 2.0, "{form} cost {ratio:.1} times more per byte than other directives");
     }
 }
 
+const AUTOLINK_RUNS: [(&str, &str, &str); 3] =
+    [("path", "http://a.b/", ","), ("domain", "http://a", "."), ("www", "www.a", ".")];
+const AUTOLINK_SIZES: [usize; 2] = [2000, 8000];
+
+fn autolink_run(prefix: &str, run: &str, times: usize) -> String {
+    format!("{prefix}{}x", run.repeat(times))
+}
+
 #[test]
-fn scans_autolink_literal_punctuation_runs_in_linear_time() {
-    for (name, prefix, run) in [("path", "http://a.b/", ","), ("domain", "http://a", "."), ("www", "www.a", ".")] {
-        let line = |run: &str, times: usize| format!("{prefix}{}x", run.repeat(times));
-        let link_end = |text: &str| parse(&format!("{text} y"), &[]).unwrap().children()[0].children[0].range.end;
-        assert_eq!(link_end(&line(run, 8)), line(run, 8).len() as u32, "{name}");
-        assert_eq!(link_end(&format!("{prefix}{}", run.repeat(8))), prefix.len() as u32, "{name}");
-        let cost = seconds_per_byte(&line(run, 8000));
-        let growth = cost / seconds_per_byte(&line(run, 2000));
-        let ratio = cost / seconds_per_byte(&line("a", 8000));
+fn scans_autolink_literal_punctuation_runs() {
+    let check = |markdown: &str, end: usize| {
+        let document = parse(markdown, &[]).unwrap();
+        let link = &document.children()[0].children[0];
+        assert!(matches!(&link.kind, Kind::Text { value } if value == &markdown[..end]));
+        assert_eq!(link.range, Range { start: 0, end: end as u32 });
+    };
+    for (_, prefix, run) in AUTOLINK_RUNS {
+        let short = autolink_run(prefix, run, 8);
+        check(&format!("{short} y"), short.len());
+        check(&format!("{prefix}{} y", run.repeat(8)), prefix.len());
+        for size in AUTOLINK_SIZES {
+            let markdown = autolink_run(prefix, run, size);
+            check(&markdown, markdown.len());
+        }
+        let letters = autolink_run(prefix, "a", AUTOLINK_SIZES[1]);
+        check(&letters, letters.len());
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_scans_autolink_literal_punctuation_runs() {
+    for (name, prefix, run) in AUTOLINK_RUNS {
+        let [small, large] = AUTOLINK_SIZES.map(|size| autolink_run(prefix, run, size));
+        let letters = autolink_run(prefix, "a", AUTOLINK_SIZES[1]);
+        let growth = parse_growth([&small, &large]);
+        let ratio = parse_growth([&letters, &large]);
         assert!(growth <= 2.5, "{name} runs cost {growth:.1} times more per byte at four times the size");
         assert!(ratio <= 3.0, "{name} runs cost {ratio:.1} times more per byte than letters");
     }
 }
 
+const DEFINITIONS: [(&str, &str, &str); 2] = [("definitions", "[a]: b\n", "[c]"), ("footnotes", "[^a]: b\n", "[^c]")];
+const DEFINITION_SIZES: [usize; 2] = [1000, 4000];
+
+fn definition_references(definition: &str, reference: &str, times: usize) -> String {
+    definition.repeat(times) + &format!("\n{}\n", reference.repeat(255)).repeat(times / 20)
+}
+
 #[test]
-fn looks_up_definitions_in_linear_time() {
+fn keeps_unresolved_definition_references_literal() {
     let defined = parse("[a]: b\n\n[c] [A]", &[]).unwrap();
     let provenances: Vec<Provenance> = defined.children()[1].children.iter().map(|node| node.provenance).collect();
     assert_eq!(provenances, [Provenance::Authored, Provenance::Literal]);
-    for (name, definition, reference) in [("definitions", "[a]: b\n", "[c]"), ("footnotes", "[^a]: b\n", "[^c]")] {
-        let text =
-            |times: usize| definition.repeat(times) + &format!("\n{}\n", reference.repeat(255)).repeat(times / 20);
-        assert!(parse(&text(4000), &[]).is_ok(), "{name}");
-        let growth = seconds_per_byte(&text(4000)) / seconds_per_byte(&text(1000));
-        assert!(growth <= 2.5, "{name} cost {growth:.1} times more per byte at four times the size");
+    for (name, definition, reference) in DEFINITIONS {
+        for size in DEFINITION_SIZES {
+            let markdown = definition_references(definition, reference, size);
+            let document = parse(&markdown, &[]).unwrap();
+            let references = &document.children()[document.children().len() - size / 20..];
+            let expected = reference.repeat(255);
+            for paragraph in references {
+                assert_eq!(paragraph.kind, Kind::Paragraph, "{name}");
+                assert_eq!(document.source(paragraph.range), expected, "{name}");
+                assert!(paragraph.children.iter().all(|node| matches!(node.kind, Kind::Text { .. })), "{name}");
+            }
+        }
     }
 }
 
 #[test]
-fn normalizes_nested_labels_in_linear_time() {
+#[ignore = "run cargo test-scaling"]
+fn timing_looks_up_definitions() {
+    for (name, definition, reference) in DEFINITIONS {
+        let inputs = DEFINITION_SIZES.map(|size| definition_references(definition, reference, size));
+        let growth = parse_growth(inputs.each_ref().map(String::as_str));
+        assert!(growth <= 2.5, "{name} cost {growth:.1} times more per byte at four times the size");
+    }
+}
+
+const NESTED_LABEL_SIZES: [usize; 2] = [16384, 65536];
+
+fn nested_labels(length: usize) -> String {
+    let labels = (length / 1024).clamp(1, 255);
+    format!("[a]: b\n\n{}{}{}", "[".repeat(labels), "a ".repeat(length / 2), "]".repeat(labels))
+}
+
+#[test]
+fn normalizes_nested_labels() {
     let longest = format!("[{}]: b\n\n[{}]", "a".repeat(999), "A".repeat(999));
     assert_eq!(parse(&longest, &[]).unwrap().children()[1].children[0].provenance, Provenance::Literal);
-    let text = |length: usize| {
-        let labels = (length / 1024).clamp(1, 255);
-        format!("[a]: b\n\n{}{}{}", "[".repeat(labels), "a ".repeat(length / 2), "]".repeat(labels))
-    };
-    assert!(parse(&text(65536), &[]).is_ok());
-    let growth = seconds_per_byte(&text(65536)) / seconds_per_byte(&text(16384));
+    for size in NESTED_LABEL_SIZES {
+        let markdown = nested_labels(size);
+        let document = parse(&markdown, &[]).unwrap();
+        let paragraph = &document.children()[1];
+        assert_eq!(document.source(paragraph.range), &markdown[8..]);
+        assert!(paragraph.children.iter().all(|node| matches!(node.kind, Kind::Text { .. })));
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_normalizes_nested_labels() {
+    let inputs = NESTED_LABEL_SIZES.map(nested_labels);
+    let growth = parse_growth(inputs.each_ref().map(String::as_str));
     assert!(growth <= 2.5, "nested labels cost {growth:.1} times more per byte at four times the size");
 }
 
 #[test]
-fn parses_bench_cases_in_linear_time() {
+fn accepts_and_rejects_bench_cases_at_their_limits() {
     let bench = Bench::load();
-    let mut failures = vec![];
     for case in &bench.cases {
-        let full = parse(&bench.markdown(case, 1), &[]);
         if case.group == "reject" {
-            if full.is_ok() {
-                failures.push(format!("{} is accepted", case.id));
-            }
+            assert_eq!(parse(&bench.markdown(case, 1), &[]).unwrap_err().code, Code::MarkdownTooComplex, "{}", case.id);
             continue;
         }
-        if let Err(error) = full {
-            failures.push(format!("{} is rejected: {error}", case.id));
+        for divisor in std::iter::once(1).chain(BENCH_SCALE_DIVISORS) {
+            let markdown = bench.markdown(case, divisor);
+            let document = parse(&markdown, &[]).unwrap_or_else(|error| panic!("{} / {divisor}: {error}", case.id));
+            let units = markdown.encode_utf16().count() as u32;
+            assert!(
+                document.children().iter().all(|node| node.range.start < node.range.end && node.range.end <= units),
+                "{} / {divisor}",
+                case.id
+            );
+            assert_eq!(document.end().offset, units, "{} / {divisor}", case.id);
         }
-        let growth = seconds_per_byte(&bench.markdown(case, 8)) / seconds_per_byte(&bench.markdown(case, 32));
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_parses_bench_cases() {
+    let bench = Bench::load();
+    let mut failures = vec![];
+    for case in bench.cases.iter().filter(|case| case.group != "reject") {
+        let inputs = BENCH_SCALE_DIVISORS.map(|divisor| bench.markdown(case, divisor));
+        let growth = parse_growth(inputs.each_ref().map(String::as_str));
+        println!("parse {} {growth:.3}x per byte", case.id);
         if growth > 2.5 {
-            failures.push(format!("{} costs {growth:.1} times more per byte at a quarter of the size", case.id));
+            failures.push(format!(
+                "{} costs {growth:.1} times more per byte from {} to {} input bytes",
+                case.id,
+                inputs[0].len(),
+                inputs[1].len()
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+const UNCLOSED_ATTRIBUTES: [usize; 2] = [1000, 8000];
+const UNCLOSED_CELL_MEDIA: [usize; 2] = [500, 4000];
+
+fn unclosed_attributes(count: usize) -> String {
+    "::a{#".repeat(count)
+}
+
+fn unclosed_cell_media(count: usize) -> String {
+    format!("| {} | b |\n| - | - |", "::media{".repeat(count))
+}
+
 #[test]
-fn parses_unclosed_directive_attributes_and_cell_media_in_linear_time() {
-    let dir_small = "::a{#".repeat(1000);
-    let dir_large = "::a{#".repeat(8000);
-    let dir_eq = format!("{}=", "::a{#".repeat(8000));
-    assert!(parse(&dir_large, &[]).is_ok());
-    assert!(parse(&dir_eq, &[]).is_ok());
-    let growth = seconds_per_byte(&dir_large) / seconds_per_byte(&dir_small);
-    assert!(growth < 4.0, "unclosed directive attributes scaled {growth:.1}x per byte");
+fn parses_unclosed_directive_attributes_and_cell_media() {
+    for count in UNCLOSED_ATTRIBUTES {
+        let markdown = unclosed_attributes(count);
+        let document = parse(&markdown, &[]).unwrap();
+        assert_eq!(document.diagnostics(), []);
+        assert_eq!(document.source(document.children()[0].range), markdown);
+    }
+    let dir_eq = unclosed_attributes(UNCLOSED_ATTRIBUTES[1]) + "=";
+    assert_eq!(parse(&dir_eq, &[]).unwrap().diagnostics(), []);
 
     let valid_after = parse("::a{#::time[now]{unix=\"1794139200\"}", &[]).unwrap();
     assert!(matches!(
@@ -538,16 +765,31 @@ fn parses_unclosed_directive_attributes_and_cell_media_in_linear_time() {
         Some(Kind::Datetime { unix: 1_794_139_200, .. })
     ));
 
-    let cell_small = format!("| {} | b |\n| - | - |", "::media{".repeat(500));
-    let cell_large = format!("| {} | b |\n| - | - |", "::media{".repeat(4000));
-    assert!(parse(&cell_large, &[]).is_ok());
-    let growth = seconds_per_byte(&cell_large) / seconds_per_byte(&cell_small);
-    assert!(growth < 4.0, "unclosed table media scaled {growth:.1}x per byte");
+    for count in UNCLOSED_CELL_MEDIA {
+        let markdown = unclosed_cell_media(count);
+        let document = parse(&markdown, &[]).unwrap();
+        let [diagnostic] = document.diagnostics() else { panic!("expected one cell diagnostic at {count}") };
+        assert_eq!(diagnostic.code, Code::MediaDirectiveInvalid);
+        assert!(document.source(diagnostic.range).ends_with("::media{"));
+        assert_eq!(diagnostic.range.end as usize, 2 + count * "::media{".len());
+    }
 
     let cell = parse("| ::media{foo | bar |\n| - | - |", &[]).unwrap();
     assert_eq!(cell.diagnostics().len(), 1);
     assert!(cell.source(cell.diagnostics()[0].range).contains("::media{foo"));
     assert!(!cell.source(cell.diagnostics()[0].range).contains("bar"));
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_parses_unclosed_directive_attributes_and_cell_media() {
+    let inputs = UNCLOSED_ATTRIBUTES.map(unclosed_attributes);
+    let growth = parse_growth(inputs.each_ref().map(String::as_str));
+    assert!(growth < 4.0, "unclosed directive attributes scaled {growth:.1}x per byte");
+
+    let inputs = UNCLOSED_CELL_MEDIA.map(unclosed_cell_media);
+    let growth = parse_growth(inputs.each_ref().map(String::as_str));
+    assert!(growth < 4.0, "unclosed table media scaled {growth:.1}x per byte");
 }
 
 #[test]

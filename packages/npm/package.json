@@ -1,6 +1,6 @@
 {
   "name": "@meritt/gsx-wasm",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "The gsx/1 markup language in WebAssembly: parsing, diagnostics and projections for social platforms",
   "keywords": [
     "gsx",
@@ -10,7 +10,7 @@
     "wasm",
     "webassembly"
   ],
-  "license": "MIT",
+  "license": "MIT AND Apache-2.0 AND Unicode-3.0",
   "author": {
     "name": "Alexey Simonenko",
     "email": "alexey@simonenko.dev",
@@ -38,10 +38,14 @@
     "gsx.js",
     "gsx.d.ts",
     "gsx.wasm",
-    "gsx-1.schema.json"
+    "gsx-1.schema.json",
+    "licenses"
   ],
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
   },
   "devEngines": {
     "packageManager": {

@@ -16,7 +16,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range as Span;
 
-use crate::document::{Document, Kind, Node, Provenance, Range, TimeFormat};
+use crate::document::{DecodedOffsets, Document, Kind, Node, OriginKind, Provenance, Range, SourceMap, TimeFormat};
 use crate::measure::{self, Fact};
 
 pub use crate::measure::{MediaKind, Placement, Unit};
@@ -35,7 +35,7 @@ pub use table::{
     time_format,
 };
 
-use layout::Styled;
+use layout::{Origin, Styled};
 use media::Anchor;
 use outline::{Cut, Outline};
 
@@ -239,7 +239,10 @@ impl<'a> Context<'a> {
         draw: impl FnOnce(&mut Self),
     ) {
         let mark = self.writer.mark();
+        let origins = self.origins;
+        self.origins |= style == Style::Spoiler && fragment_spoilers(self.target);
         self.within(style, draw);
+        self.origins = origins;
         if !self.open.contains(&style) {
             self.writer.style(style, value, format, mark, Some((feature, node.range)));
         }
@@ -287,8 +290,7 @@ impl<'a> Context<'a> {
     }
 
     pub fn report_when(&mut self, feature: Feature, range: Option<Range>, when: Option<When>) {
-        let (class, reason) = self.target.rule(feature).outcome(when);
-        self.changes.push(Change { class, feature, reason, field: self.field, range, truncated: None, slot: None });
+        self.changes.push(self.target.change(feature, when, self.field, range));
     }
 
     pub fn record(&mut self, change: Change) {
@@ -303,9 +305,33 @@ impl<'a> Context<'a> {
         &mut self.writer
     }
 
+    pub(crate) fn bare_link(&mut self, href: &str, range: Range) {
+        self.writer.source(range);
+        let start = self.writer.mark();
+        self.writer.link(href);
+        if self.origins && fragment_spoilers(self.target) {
+            self.writer.origin(start, range, OriginKind::LinkDestination, false);
+        }
+    }
+
+    pub(crate) fn link_suffix_origin(&mut self, start: usize, range: Range) {
+        if self.origins && self.inside(Style::Spoiler) {
+            self.writer.origin(start, range, OriginKind::LinkDestination, false);
+        }
+    }
+
     pub fn group(&mut self, mark: usize) {
         if self.thread {
             self.writer.group(mark);
+        }
+    }
+
+    pub(crate) fn thematic_break(&mut self, range: Range) {
+        self.writer.source(range);
+        let mark = self.writer.mark();
+        self.writer.push(RULE);
+        if self.thread {
+            self.writer.origin(mark, range, OriginKind::Atomic, false);
         }
     }
 
@@ -321,6 +347,9 @@ impl<'a> Context<'a> {
         if let Some(cut) = self.cut_at(node) {
             self.writer.push(&cut.replacement[..cut.kept]);
             let kept = self.writer.mark();
+            if self.origins && self.inside(Style::Spoiler) {
+                self.writer.origin(start, node.range, OriginKind::of(node), true);
+            }
             self.push_suffix(&cut.replacement[cut.kept..]);
             if authored {
                 self.writer.eligible(start..kept);
@@ -333,28 +362,31 @@ impl<'a> Context<'a> {
                 self.writer.eligible(start..end);
             }
             if self.origins {
-                self.writer.origin(start, node.range);
+                self.writer.origin(start, node.range, OriginKind::of(node), false);
             }
         }
     }
 
     pub fn leaf_with(&mut self, node: &Node, value: &str, map: impl Fn(&str, Piece) -> String) {
         self.writer.source(node.range);
+        let start = self.writer.mark();
         if let Some(cut) = self.cut_at(node) {
             let (kept, suffix) = cut.replacement.split_at(cut.kept);
             self.writer.push(&map(kept, Piece::Kept));
+            if self.origins && self.inside(Style::Spoiler) {
+                self.writer.origin(start, node.range, OriginKind::of(node), true);
+            }
             self.push_suffix(&map(suffix, Piece::Suffix));
             self.done = true;
         } else {
-            let start = self.writer.mark();
             self.writer.push(&map(value, Piece::Whole));
             if self.origins {
-                self.writer.origin(start, node.range);
+                self.writer.origin(start, node.range, OriginKind::of(node), false);
             }
         }
     }
 
-    fn cut_at(&self, node: &Node) -> Option<&'a Cut<'a>> {
+    pub(crate) fn cut_at(&self, node: &Node) -> Option<&'a Cut<'a>> {
         self.cut.filter(|cut| cut.leaf.node.is_some_and(|leaf| std::ptr::eq(leaf, node)))
     }
 
@@ -396,9 +428,48 @@ struct Rendered {
     anchors: Vec<Anchor>,
     alts: Vec<(usize, Option<String>)>,
     prefixes: Vec<Span<usize>>,
-    origins: Vec<(Span<usize>, Range)>,
+    origins: Vec<Origin>,
     groups: Vec<Span<usize>>,
     uncapped: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Fragment<'a> {
+    text: &'a str,
+    links: &'a [Span<usize>],
+    start: usize,
+}
+
+impl<'a> Fragment<'a> {
+    fn explicit(self) -> impl Iterator<Item = Span<usize>> + 'a {
+        let end = self.start + self.text.len();
+        self.links
+            .iter()
+            .filter(move |link| link.start >= self.start && link.end <= end)
+            .map(move |link| link.start - self.start..link.end - self.start)
+    }
+
+    fn urls(self) -> Vec<Span<usize>> {
+        let mut urls = links::x_urls(self.text, None).unwrap_or_default();
+        if !self.links.is_empty() {
+            let mut explicit = self.links;
+            urls.retain(|url| {
+                while let Some((link, rest)) = explicit.split_first() {
+                    if link.end > self.start + url.start {
+                        return link.start >= self.start + url.end;
+                    }
+                    explicit = rest;
+                }
+                true
+            });
+            let detected = !urls.is_empty();
+            urls.extend(self.explicit());
+            if detected {
+                crate::order::sort_by_key(&mut urls, |url| url.start as u64);
+            }
+        }
+        urls
+    }
 }
 
 impl Rendered {
@@ -427,11 +498,26 @@ impl Rendered {
         out.push_str(&self.text[cursor..]);
         out
     }
+
+    fn fragment(&self, span: Span<usize>) -> Fragment<'_> {
+        let from = self.links.partition_point(|link| link.end <= span.start);
+        let links = &self.links[from..];
+        let end = links.partition_point(|link| link.start < span.end);
+        Fragment { start: span.start, text: &self.text[span], links: &links[..end] }
+    }
+
+    fn content(&self) -> Fragment<'_> {
+        Fragment { start: 0, text: &self.text, links: &self.links }
+    }
 }
 
 const MARKERS: [(Unit, Feature); 2] = [(Unit::Hashtags, Feature::Hashtag), (Unit::Mentions, Feature::Mention)];
 
 type Spent = [usize; 2];
+
+fn fragment_spoilers(target: &Target) -> bool {
+    target.form.entities().is_some_and(|form| form.cap.is_some() && form.style(Feature::Spoiler).is_some())
+}
 
 fn render(
     target: &'static Target,
@@ -442,6 +528,8 @@ fn render(
     thread: bool,
     draw: impl FnOnce(&mut Context),
 ) -> Rendered {
+    let url_cap = target.form.entities().and_then(|form| form.links);
+    let target_url = facts.target_url.filter(|_| url_cap.is_some() && target.handles(Feature::TargetUrl));
     let mut context = Context {
         target,
         field,
@@ -456,11 +544,8 @@ fn render(
         positions: OnceCell::new(),
         anchors: vec![],
         alts: vec![],
-        urls: vec![],
-        url_cap: target.form.entities().and_then(|form| form.links).map(|cap| {
-            let reserved = target.handles(Feature::TargetUrl) && facts.target_url.and_then(links::accepted).is_some();
-            cap - usize::from(reserved)
-        }),
+        urls: target_url.and_then(links::accepted).into_iter().collect(),
+        url_cap,
         uncapped: false,
         thread,
         origins: thread,
@@ -474,16 +559,7 @@ fn render(
     for &range in &written.replaced {
         context.report(Feature::AngleBrackets, range);
     }
-    let styled = match target.form.entities() {
-        Some(form) => {
-            let finished = entities::finish(form, &mut written);
-            for (feature, range) in finished.capped {
-                context.report_when(feature, Some(range), Some(When::Capped));
-            }
-            finished.styled
-        }
-        None => vec![],
-    };
+    let styled = target.form.entities().map_or_else(Vec::new, |form| entities::finish(form, &mut written));
     let mut anchors = context.anchors;
     let mut origins = written.origins;
     let mut groups = written.groups;
@@ -492,7 +568,11 @@ fn render(
         Normalization::Nfc => {
             let (text, links) = (&written.text, &written.links);
             nfc_offsets(text, links, &mut anchors.iter_mut().map(|anchor| &mut anchor.at));
-            nfc_offsets(text, links, &mut origins.iter_mut().flat_map(|(span, _)| [&mut span.start, &mut span.end]));
+            nfc_offsets(
+                text,
+                links,
+                &mut origins.iter_mut().flat_map(|origin| [&mut origin.rendered.start, &mut origin.rendered.end]),
+            );
             nfc_offsets(text, links, &mut groups.iter_mut().flat_map(|span| [&mut span.start, &mut span.end]));
             let (text, links) = normalized(text, links);
             (text, links, vec![])
@@ -512,6 +592,16 @@ fn render(
     };
     cap_markers(target, &resolved(facts), field, spent, &mut rendered);
     rendered
+}
+
+fn cap_rendered(document: &Document, target: &Target, field: FieldName, rendered: &mut Rendered) {
+    let Some(cap) = target.form.entities().and_then(|form| form.cap).filter(|&cap| cap < rendered.styled.len()) else {
+        return;
+    };
+    let mut styled = std::mem::take(&mut rendered.styled);
+    Locator::new(document, rendered).narrow_spoiler_ranges(&mut styled[cap..], 0);
+    entities::cap(target, field, [&mut styled], &mut rendered.changes);
+    rendered.styled = styled;
 }
 
 fn cap_markers(
@@ -535,10 +625,9 @@ fn cap_markers(
         rendered.text =
             without_sigils(&rendered.text, dropped, &mut rendered.links, &mut rendered.groups, &mut rendered.origins);
         rendered.prefixes.clear();
-        let (class, reason) = target.rule(feature).outcome(None);
         let value = u32::try_from(spent + markers.len()).unwrap_or(u32::MAX);
         let truncated = Some(Truncated { unit, maximum, value, exact: true });
-        rendered.changes.push(Change { class, feature, reason, field, range: None, truncated, slot: None });
+        rendered.changes.push(Change { truncated, ..target.change(feature, None, field, None) });
     }
 }
 
@@ -547,7 +636,7 @@ fn without_sigils(
     sigils: &[usize],
     links: &mut [Span<usize>],
     groups: &mut [Span<usize>],
-    origins: &mut [(Span<usize>, Range)],
+    origins: &mut [Origin],
 ) -> String {
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
@@ -557,7 +646,7 @@ fn without_sigils(
     }
     out.push_str(&text[cursor..]);
     let shift = |offset: usize| offset - sigils.partition_point(|&at| at < offset);
-    for span in links.iter_mut().chain(groups.iter_mut()).chain(origins.iter_mut().map(|(span, _)| span)) {
+    for span in links.iter_mut().chain(groups.iter_mut()).chain(origins.iter_mut().map(|origin| &mut origin.rendered)) {
         *span = shift(span.start)..shift(span.end);
     }
     out
@@ -631,11 +720,11 @@ fn normalized(text: &str, links: &[Span<usize>]) -> (String, Vec<Span<usize>>) {
     (out, spans)
 }
 
-type Probe = (Rendered, Vec<usize>);
+type Probe = (Rendered, Vec<u64>);
 type Entities<'t> = (Cow<'t, str>, Vec<Span<usize>>, Vec<Span<usize>>, bool);
 
-fn within(limits: &[Bound], values: &[usize]) -> bool {
-    limits.iter().zip(values).all(|(limit, value)| limit.cap().is_none_or(|maximum| *value <= maximum))
+fn within(limits: &[Bound], values: &[u64]) -> bool {
+    limits.iter().zip(values).all(|(limit, value)| limit.cap().is_none_or(|maximum| *value <= maximum as u64))
 }
 
 struct Fitted {
@@ -643,11 +732,18 @@ struct Fitted {
     measurements: Vec<Measurement>,
 }
 
+enum Outcome {
+    Whole(Fitted),
+    Cut(Fitted, Change),
+    Overflow(Fitted),
+}
+
 struct Split {
     parts: Vec<Fitted>,
     ranges: Vec<Range>,
     boundaries: Vec<Option<Boundary>>,
     media: Vec<Vec<String>>,
+    media_ranges: Vec<Vec<Range>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -697,25 +793,21 @@ impl Request<'_, '_> {
         resolved(self.facts)
     }
 
-    fn measure(&self, unit: Unit, rendered: &Rendered) -> usize {
-        self.measure_text(unit, &rendered.text)
+    fn measure(&self, unit: Unit, rendered: &Rendered) -> u64 {
+        self.measure_text(unit, rendered.content(), None)
     }
 
-    fn entities<'t>(&self, unit: Unit, text: &'t str) -> Entities<'t> {
-        let mut text = self.target.form.visible(text);
+    fn entities<'t>(&self, unit: Unit, fragment: Fragment<'t>, maximum: Option<usize>) -> Entities<'t> {
+        let mut text = self.target.form.visible(fragment.text);
         if let (Unit::MastodonWeighted, Some(spoiler)) = (unit, self.facts.spoiler_text) {
             text = Cow::Owned(format!("{spoiler}{text}"));
         }
         let (urls, elided, whole) = match unit {
-            Unit::Links => (links::x_urls(&text, None).unwrap_or_default(), vec![], true),
-            Unit::XWeighted => {
-                let maximum =
-                    self.limits().into_iter().find(|limit| limit.unit == unit).and_then(|limit| limit.maximum);
-                match links::x_urls(&text, maximum) {
-                    Some(urls) => (urls, vec![], true),
-                    None => (vec![], vec![], false),
-                }
-            }
+            Unit::Links => (fragment.urls(), vec![], true),
+            Unit::XWeighted => match links::x_urls(&text, maximum) {
+                Some(urls) => (urls, vec![], true),
+                None => (vec![], vec![], false),
+            },
             Unit::MastodonWeighted => {
                 let (urls, elided) = links::mastodon_entities(&text);
                 (urls, elided, true)
@@ -725,17 +817,16 @@ impl Request<'_, '_> {
         (text, urls, elided, whole)
     }
 
-    fn measure_text(&self, unit: Unit, text: &str) -> usize {
-        let (text, urls, elided, _) = self.entities(unit, text);
+    fn measure_text(&self, unit: Unit, fragment: Fragment<'_>, maximum: Option<usize>) -> u64 {
+        let (text, urls, elided, _) = self.entities(unit, fragment, maximum);
         let resolved = self.resolved();
         let facts = measure::Facts { urls: &urls, elided: &elided, resolved: &resolved };
         let earlier = MARKERS.into_iter().zip(self.spent).find(|((marker, _), _)| *marker == unit);
-        measure::measure(unit, &text, &facts) as usize + earlier.map_or(0, |(_, spent)| spent)
+        measure::full_count(unit, &text, &facts) + earlier.map_or(0, |(_, spent)| spent as u64)
     }
 
     fn change(&self, feature: Feature, range: Option<Range>, when: Option<When>) -> Change {
-        let (class, reason) = self.target.rule(feature).outcome(when);
-        Change { class, feature, reason, field: self.spec.name, range, truncated: None, slot: None }
+        self.target.change(feature, when, self.spec.name, range)
     }
 
     fn limits(&self) -> Vec<Bound> {
@@ -773,27 +864,27 @@ impl Request<'_, '_> {
     }
 
     fn admits(&self, limits: &[Bound], rendered: &Rendered) -> bool {
-        self.admits_text(limits, &rendered.text)
+        self.admits_text(limits, rendered.content())
     }
 
-    fn prefixes(&self, unit: Unit, text: &str, ends: &[usize]) -> Vec<Option<usize>> {
-        let (joined, urls, elided, whole) = self.entities(unit, text);
+    fn prefixes(&self, limit: Bound, fragment: Fragment<'_>, ends: &[usize]) -> Vec<Option<u64>> {
+        let (joined, urls, elided, whole) = self.entities(limit.unit, fragment, limit.cap());
         if !whole || self.target.form.html().is_some() {
             return vec![None; ends.len()];
         }
-        let shift = joined.len() - text.len();
+        let shift = joined.len() - fragment.text.len();
         let ends: Vec<usize> = ends.iter().map(|end| end + shift).collect();
         let resolved = self.resolved();
         let facts = measure::Facts { urls: &urls, elided: &elided, resolved: &resolved };
-        measure::prefixes(unit, &joined, &facts, &ends)
+        measure::prefixes(limit.unit, &joined, &facts, &ends)
     }
 
-    fn admitted(&self, limits: &[Bound], text: &str, ends: &[usize]) -> Vec<Option<bool>> {
+    fn admitted(&self, limits: &[Bound], fragment: Fragment<'_>, ends: &[usize]) -> Vec<Option<bool>> {
         let mut admitted = vec![Some(true); ends.len()];
-        for limit in limits {
+        for &limit in limits {
             let Some(maximum) = limit.cap() else { continue };
-            for (admitted, value) in admitted.iter_mut().zip(self.prefixes(limit.unit, text, ends)) {
-                *admitted = match (*admitted, value.map(|value| value <= maximum)) {
+            for (admitted, value) in admitted.iter_mut().zip(self.prefixes(limit, fragment, ends)) {
+                *admitted = match (*admitted, value.map(|value| value <= maximum as u64)) {
                     (Some(false), _) | (_, Some(false)) => Some(false),
                     (Some(true), Some(true)) => Some(true),
                     _ => None,
@@ -803,26 +894,33 @@ impl Request<'_, '_> {
         admitted
     }
 
-    fn admits_text(&self, limits: &[Bound], text: &str) -> bool {
-        limits.iter().all(|limit| limit.cap().is_none_or(|maximum| self.measure_text(limit.unit, text) <= maximum))
+    fn admits_text(&self, limits: &[Bound], fragment: Fragment<'_>) -> bool {
+        limits.iter().all(|limit| {
+            limit.cap().is_none_or(|maximum| self.measure_text(limit.unit, fragment, Some(maximum)) <= maximum as u64)
+        })
     }
 
-    fn values(&self, limits: &[Bound], rendered: &Rendered) -> Vec<usize> {
+    fn values(&self, limits: &[Bound], rendered: &Rendered) -> Vec<u64> {
         limits.iter().map(|limit| self.measure(limit.unit, rendered)).collect()
     }
 
-    fn bounded(&self, limits: &[Bound], rendered: &Rendered) -> Vec<usize> {
-        limits.iter().map(|limit| if limit.binds() { self.measure(limit.unit, rendered) } else { 0 }).collect()
+    fn bounded(&self, limits: &[Bound], rendered: &Rendered) -> Vec<u64> {
+        limits
+            .iter()
+            .map(|limit| {
+                limit.cap().map_or(0, |maximum| self.measure_text(limit.unit, rendered.content(), Some(maximum)))
+            })
+            .collect()
     }
 
-    fn measurements(&self, limits: &[Bound], values: &[usize]) -> Vec<Measurement> {
+    fn measurements(&self, limits: &[Bound], values: &[u64]) -> Vec<Measurement> {
         limits
             .iter()
             .zip(values)
             .map(|(limit, &value)| Measurement {
                 field: self.spec.name,
                 unit: limit.unit,
-                value,
+                value: value.min(u64::from(u32::MAX)) as usize,
                 maximum: limit.maximum,
                 block: None,
                 item: None,
@@ -846,45 +944,52 @@ impl Request<'_, '_> {
         bounded: bool,
         draw: &dyn Fn(Option<&Cut>) -> Rendered,
     ) -> Fitted {
+        let (mut fitted, change) = match self.outcome(full, outline, bounded, draw) {
+            Outcome::Whole(fitted) => return fitted,
+            Outcome::Cut(fitted, change) => (fitted, change),
+            Outcome::Overflow(fitted) => (fitted, self.change(Feature::Text, None, Some(When::Overflow))),
+        };
+        fitted.rendered.changes.push(change);
+        fitted
+    }
+
+    fn outcome<'o>(
+        &self,
+        full: Rendered,
+        outline: &dyn Fn() -> Outline<'o>,
+        bounded: bool,
+        draw: &dyn Fn(Option<&Cut>) -> Rendered,
+    ) -> Outcome {
         let limits = self.limits();
         let values = self.values(&limits, &full);
-        let fits = |values: &[usize]| within(&limits, values);
-        let measurements = self.measurements(&limits, &values);
+        let fits = |values: &[u64]| within(&limits, values);
         if fits(&values) {
-            return Fitted { rendered: full, measurements };
+            return Outcome::Whole(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
         }
-        let ratio = |measurement: &Measurement| match measurement.maximum {
-            Some(maximum) if !measurement.unit.counts_markers() => measurement.value as f64 / maximum.max(1) as f64,
-            _ => 0.0,
-        };
-        let worst = measurements
+        let (worst, value, maximum) = limits
             .iter()
-            .fold(&measurements[0], |worst, item| if ratio(item) > ratio(worst) { item } else { worst });
-        let Measurement { unit, value, maximum: Some(maximum), .. } = *worst else {
-            unreachable!("an overflowing field has a limited measurement")
-        };
+            .zip(values.iter().copied())
+            .filter_map(|(limit, value)| limit.cap().map(|maximum| (limit, value, maximum)))
+            .reduce(|worst, item| if load(item.1, item.2) > load(worst.1, worst.2) { item } else { worst })
+            .expect("an overflowing field has a limited measurement");
         let outline = outline();
-        let overflow = |mut rendered: Rendered| {
-            rendered.changes.push(self.change(Feature::Text, None, Some(When::Overflow)));
-            Fitted { rendered, measurements: measurements.clone() }
-        };
         if outline.is_empty() {
-            return overflow(full);
+            return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
         }
         let least = limits.iter().filter_map(|limit| limit.cap()).min().unwrap_or(maximum);
         let bound = bounded.then(|| outline.upper(least)).flatten();
         let upper = bound.unwrap_or_else(|| outline.units() - 1);
-        let load = |values: &[usize]| {
+        let load_values = |values: &[u64]| {
             limits
                 .iter()
                 .zip(values)
-                .filter_map(|(limit, &value)| limit.cap().map(|maximum| value as f64 / maximum.max(1) as f64))
+                .filter_map(|(limit, &value)| limit.cap().map(|maximum| load(value, maximum)))
                 .fold(0.0, f64::max)
         };
         let mut probes: HashMap<(u32, usize), (bool, f64)> = HashMap::new();
         let mut best: Option<(usize, (u32, usize), Probe)> = None;
         let mode = self.options.search.unwrap_or(self.target.search);
-        let start = bound.map(|upper| outline.share(1.0 / load(&values), upper));
+        let start = bound.map(|upper| outline.share(1.0 / load_values(&values), upper));
         let keep = fit::search(
             mode,
             upper,
@@ -895,7 +1000,7 @@ impl Request<'_, '_> {
                 *probes.entry(cut.key()).or_insert_with(|| {
                     let rendered = draw(Some(&cut));
                     let values = self.bounded(&limits, &rendered);
-                    let (fit, load) = (fits(&values), load(&values));
+                    let (fit, load) = (fits(&values), load_values(&values));
                     if fit && best.as_ref().is_none_or(|(kept, ..)| keep > *kept) {
                         best = Some((keep, cut.key(), (rendered, values)));
                     }
@@ -904,10 +1009,10 @@ impl Request<'_, '_> {
             },
         );
         let Some(keep) = keep else {
-            return overflow(full);
+            return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
         };
         let cut = outline.cut(keep, self.spec.truncation);
-        let (mut rendered, mut fitted) = match best {
+        let (rendered, mut fitted) = match best {
             Some((_, key, probe)) if key == cut.key() => probe,
             _ => {
                 let rendered = draw(Some(&cut));
@@ -923,13 +1028,12 @@ impl Request<'_, '_> {
         let (range, exact) = cut.dropped(outline.end());
         let mut change = self.change(Feature::Text, Some(range), None);
         change.truncated = Some(Truncated {
-            unit,
+            unit: worst.unit,
             maximum: u32::try_from(maximum).unwrap_or(u32::MAX),
             value: u32::try_from(value).unwrap_or(u32::MAX),
             exact,
         });
-        rendered.changes.push(change);
-        Fitted { rendered, measurements: self.measurements(&limits, &fitted) }
+        Outcome::Cut(Fitted { rendered, measurements: self.measurements(&limits, &fitted) }, change)
     }
 
     fn fit_part<'o>(
@@ -937,17 +1041,16 @@ impl Request<'_, '_> {
         outline: &dyn Fn() -> Outline<'o>,
         draw: &dyn Fn(Option<&Cut>) -> Rendered,
     ) -> Option<(Fitted, Option<Change>)> {
-        let mut fitted = self.fit(outline, true, draw);
-        if fitted.measurements.iter().any(|measured| !measured.unit.counts_markers() && measured.exceeds()) {
-            return None;
+        match self.outcome(draw(None), outline, true, draw) {
+            Outcome::Whole(fitted) => Some((fitted, None)),
+            Outcome::Cut(fitted, change) => Some((fitted, Some(change))),
+            Outcome::Overflow(_) => None,
         }
-        let changes = &mut fitted.rendered.changes;
-        let truncated = changes
-            .iter()
-            .rposition(|change| change.feature == Feature::Text && change.truncated.is_some())
-            .map(|index| changes.remove(index));
-        Some((fitted, truncated))
     }
+}
+
+fn load(value: u64, maximum: usize) -> f64 {
+    value as f64 / maximum.max(1) as f64
 }
 
 fn appended(target: &Target, mut rendered: Rendered, url: Option<&str>) -> Rendered {
@@ -1045,7 +1148,6 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
         .first()
         .filter(|node| title.is_some() && explicit.is_none() && matches!(node.kind, Kind::Heading { .. }));
     let body = if leading.is_some() { &children[1..] } else { children };
-    let math = target.form.math().is_some();
     let draw_heading = |heading: &Node, field, spent, cut: Option<&Cut>| {
         let mut rendered = render(target, facts, field, spent, cut, false, |context| {
             context.report_when(Feature::Heading, Some(heading.range), Some(When::TitleSource));
@@ -1074,15 +1176,19 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
         });
         if removed {
             let drop = without_first_line_offset(&rendered.text);
-            let kept_start =
-                rendered.origins.iter().find(|(span, _)| span.end > drop).map_or(u32::MAX, |(_, source)| source.start);
+            let kept_start = rendered
+                .origins
+                .iter()
+                .find(|origin| origin.rendered.end > drop)
+                .map_or(u32::MAX, |origin| origin.source.start);
             let title_end = rendered
                 .origins
                 .iter()
-                .take_while(|(span, _)| span.start < drop)
+                .take_while(|origin| origin.rendered.start < drop)
                 .last()
-                .and_then(|(_, source)| {
-                    body.iter().find(|node| node.range.start <= source.start && source.end <= node.range.end)
+                .and_then(|origin| {
+                    body.iter()
+                        .find(|node| node.range.start <= origin.source.start && origin.source.end <= node.range.end)
                 })
                 .map_or(u32::MAX, |node| node.range.end);
             let boundary = kept_start.min(title_end);
@@ -1104,7 +1210,7 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
             rendered.links.retain_mut(shift);
             rendered.styled.clear();
             if origins {
-                rendered.origins.retain_mut(|(span, _)| shift(span));
+                rendered.origins.retain_mut(|origin| shift(&mut origin.rendered));
             } else {
                 rendered.origins.clear();
             }
@@ -1152,15 +1258,39 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
                     if markup {
                         markup::split(&request, document, body, full, suffix)
                     } else {
-                        thread::split(&request, full, suffix).map(|thread| anchored(document, full, thread))
+                        let reserve_url = target_url.as_ref().is_some_and(Option::is_some);
+                        thread::split(&request, full, suffix, reserve_url).map(|thread| {
+                            let post_spoilers = media::post_spoilers(target.spoilers, facts.items.unwrap_or_default());
+                            let cap = target.form.entities().and_then(|form| form.cap);
+                            anchored(document, full, thread, cap, post_spoilers)
+                        })
                     }
                 });
                 let mut fitted = match (split, full) {
                     (Some(mut split), Some(full)) => {
                         let mut first = split.parts.remove(0);
                         let mut changes = full.changes;
+                        if suffix == Some(first.rendered.text.as_str())
+                            && let Some(kept) = split.ranges.get(1)
+                        {
+                            let start = kept.start;
+                            let next = full.origins.partition_point(|origin| origin.source.end <= start);
+                            let next = full.origins.get(next).map_or(u32::MAX, |origin| origin.source.start);
+                            changes.retain(|change| {
+                                change.feature == Feature::Media
+                                    || change.range.is_none_or(|range| {
+                                        range.end > start && (range.start >= start || range.end > next)
+                                    })
+                            });
+                        }
                         changes.reserve_exact(first.rendered.changes.len() + 1);
                         changes.append(&mut first.rendered.changes);
+                        entities::cap(
+                            target,
+                            spec.name,
+                            std::iter::once(&mut first).chain(&mut split.parts).map(|part| &mut part.rendered.styled),
+                            &mut changes,
+                        );
                         changes.push(request.change(Feature::Text, None, Some(When::Thread)));
                         let parts = std::iter::once(&first).chain(&split.parts);
                         for (part, range) in parts.zip(&split.ranges) {
@@ -1178,7 +1308,14 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
                             |cut: Option<&Cut>| appended(target, draw_body(spec.name, spent, cut, false), suffix);
                         let full = full.filter(|full| !full.uncapped);
                         let whole = full.map_or_else(|| draw(None), |full| appended(target, full, suffix));
-                        request.fit_from(whole, &|| Outline::of_nodes(document, body, math), !removed, &draw)
+                        let mut fitted = request.fit_from(
+                            whole,
+                            &|| Outline::of_nodes(document, body, target.form),
+                            !removed,
+                            &draw,
+                        );
+                        cap_rendered(document, target, spec.name, &mut fitted.rendered);
+                        fitted
                     }
                 };
                 if suffix.is_some() {
@@ -1195,7 +1332,7 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
             }
             (Source::Title { .. }, Some(title), _) => explicit_title(&request, title),
             (Source::Title { .. }, None, Some(heading)) => {
-                request.fit(&|| Outline::of_nodes(document, std::slice::from_ref(heading), math), true, &|cut| {
+                request.fit(&|| Outline::of_nodes(document, std::slice::from_ref(heading), target.form), true, &|cut| {
                     draw_heading(heading, spec.name, spent, cut)
                 })
             }
@@ -1250,7 +1387,7 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
             entities: target
                 .form
                 .entities()
-                .map_or_else(Vec::new, |form| entities::offsets(form, &rendered.text, &rendered.styled)),
+                .map_or_else(Vec::new, |form| entities::offsets(form, &rendered.text, rendered.styled)),
             text: rendered.text,
         });
     }
@@ -1258,23 +1395,14 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
     let later = threaded.as_ref().is_some_and(|(_, split)| split.parts.iter().any(|part| !blank(&part.rendered.text)));
     if facts.media_count == 0 && !later && fields.iter().all(|field| blank(&field.text)) {
         let end = children.last().map_or(0, |node| node.range.end);
-        let (class, reason) = target.rule(Feature::Text).outcome(Some(When::Empty));
         let field =
             target.fields(facts).find(|spec| spec.source == Source::Body).map_or(FieldName::Text, |spec| spec.name);
-        changes.push(Change {
-            class,
-            feature: Feature::Text,
-            reason,
-            field,
-            range: Some(Range { start: 0, end }),
-            truncated: None,
-            slot: None,
-        });
+        changes.push(target.change(Feature::Text, Some(When::Empty), field, Some(Range { start: 0, end })));
     } else {
         changes.append(&mut required);
     }
     if target.form.blocks().is_none() {
-        let attached = media::attach(target, facts, children);
+        let attached = media::attach(target, facts, children, threaded.is_some());
         items = attached.items;
         for (index, alt) in alts {
             items[index].alt = alt;
@@ -1282,13 +1410,13 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
         changes.extend(attached.changes);
         measurements.extend(attached.measurements);
     }
-    crate::order::sort_by_key(&mut changes, |change| change.range.map_or(0, |range| u64::from(range.start) + 1));
     let mut references = vec![];
     media(children, &mut references);
     let mut parts = vec![];
     if let Some(threaded) = threaded {
         let name = threaded.0;
-        let (built, part0_items) = threaded_parts(target, threaded, &fields, &measurements, &items);
+        let previous_changes = changes.len();
+        let (built, part0_items) = threaded_parts(target, threaded, &fields, &measurements, &items, &mut changes);
         parts = built;
         references.clone_from(&parts[0].media);
         items.clone_from(&parts[0].items);
@@ -1296,7 +1424,7 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
             measurement.field != name && measurement.item.is_none() && measurement.block.is_none()
         });
         measurements.extend(parts[0].measurements.iter().copied());
-        for change in &mut changes {
+        for change in &mut changes[..previous_changes] {
             if let Some(slot) = &mut change.slot
                 && slot.block.is_none()
             {
@@ -1307,13 +1435,30 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
             }
         }
     }
+    crate::order::sort_by_key(&mut changes, |change| change.range.map_or(0, |range| u64::from(range.start) + 1));
     Projection { fields, measurements, changes, media: references, blocks, items, parts }
 }
 
-fn anchored(document: &Document, full: &Rendered, mut thread: thread::Thread) -> Split {
+fn anchored(
+    document: &Document,
+    full: &Rendered,
+    mut thread: thread::Thread,
+    cap: Option<usize>,
+    post_spoilers: bool,
+) -> Split {
     let children = document.children();
     let mut locator = Locator::new(document, full);
-    let ranges: Vec<Range> = thread.spans.iter().map(|span| locator.range(span)).collect();
+    let mut ranges: Vec<Range> = thread.spans.iter().map(|span| locator.range(span)).collect();
+    if let Some(last) = ranges.last_mut() {
+        last.end = locator.source.through_line_endings(last.end);
+    }
+    if let Some(cap) = cap {
+        for (part, span) in thread.parts.iter_mut().zip(&thread.spans) {
+            if let Some(dropped) = part.rendered.styled.get_mut(cap..) {
+                locator.narrow_spoiler_ranges(dropped, span.start);
+            }
+        }
+    }
     for (index, at, mut change) in thread.truncated {
         let range = ranges[index];
         let (start, exact) = locator.start(at);
@@ -1324,17 +1469,25 @@ fn anchored(document: &Document, full: &Rendered, mut thread: thread::Thread) ->
         thread.parts[0].rendered.changes.push(change);
     }
     let mut ids: Vec<Vec<String>> = vec![vec![]; thread.spans.len()];
+    let mut media_ranges = if post_spoilers { vec![vec![]; ids.len()] } else { vec![] };
     for anchor in &full.anchors {
         let Some(range) = anchor.node else { continue };
         let Ok(at) = children.binary_search_by_key(&range.start, |node| node.range.start) else { continue };
+        let Some(placed) = children[at].media_ids() else { continue };
         let index = thread.spans.partition_point(|span| span.start <= anchor.at).saturating_sub(1);
-        for id in children[at].media_ids().unwrap_or_default() {
+        let part = &mut ranges[index];
+        part.start = part.start.min(range.start);
+        part.end = part.end.max(locator.source.through_line_endings(range.end));
+        for id in placed {
             if !ids[index].contains(id) {
                 ids[index].push(id.clone());
+                if let Some(ranges) = media_ranges.get_mut(index) {
+                    ranges.push(range);
+                }
             }
         }
     }
-    Split { parts: thread.parts, ranges, boundaries: thread.boundaries, media: ids }
+    Split { parts: thread.parts, ranges, boundaries: thread.boundaries, media: ids, media_ranges }
 }
 
 fn threaded_parts(
@@ -1343,12 +1496,14 @@ fn threaded_parts(
     fields: &[Field],
     measurements: &[Measurement],
     items: &[Attachment],
+    changes: &mut Vec<Change>,
 ) -> (Vec<Part>, Vec<Option<usize>>) {
     let placed: HashSet<String> = split.media.iter().flatten().cloned().collect();
     let mut parts = vec![];
     let mut part0_items = vec![];
     let first = fields.iter().find(|field| field.name == name).cloned();
     let mut rest = split.parts.into_iter();
+    let mut spoiler_sources = vec![];
     for (index, media) in split.media.into_iter().enumerate() {
         let (field, mut measured) = if index == 0 {
             let measured = measurements
@@ -1367,19 +1522,28 @@ fn threaded_parts(
                 entities: target
                     .form
                     .entities()
-                    .map_or_else(Vec::new, |form| entities::offsets(form, &rendered.text, &rendered.styled)),
+                    .map_or_else(Vec::new, |form| entities::offsets(form, &rendered.text, rendered.styled)),
                 text: rendered.text,
             };
             (Some(field), measurements)
         };
         let mut mapping = vec![None; items.len()];
         let mut attached = vec![];
+        let mut marked = false;
+        let spoiler_ranges = split.media_ranges.get(index);
         for (old, item) in items.iter().enumerate() {
             let id = item.reference.strip_prefix("media:");
-            if id.is_some_and(|id| media.iter().any(|placed| placed == id))
-                || (index == 0 && !id.is_some_and(|id| placed.contains(id)))
-            {
-                mapping[old] = Some(attached.len());
+            let reference = id.and_then(|id| media.iter().position(|placed| placed == id));
+            if reference.is_some() || (index == 0 && !id.is_some_and(|id| placed.contains(id))) {
+                let local = attached.len();
+                mapping[old] = Some(local);
+                if let Some(ranges) = spoiler_ranges {
+                    if item.spoiler {
+                        marked = true;
+                    } else {
+                        spoiler_sources.push((local, reference.map(|reference| ranges[reference])));
+                    }
+                }
                 attached.push(item.clone());
             }
         }
@@ -1390,6 +1554,13 @@ fn threaded_parts(
                 measured.push(Measurement { item: Some(mapped), ..*measurement });
             }
         }
+        if marked {
+            for &(local, range) in &spoiler_sources {
+                let slot = (index == 0).then_some(Slot { block: None, item: local as u32 });
+                changes.push(media::widen_post(target, &mut attached[local], range, slot));
+            }
+        }
+        spoiler_sources.clear();
         if index == 0 {
             part0_items = mapping;
         }
@@ -1405,57 +1576,163 @@ fn threaded_parts(
     (parts, part0_items)
 }
 
+struct LeafOffsets {
+    source: DecodedOffsets,
+    prefixes: Vec<(Span<usize>, usize)>,
+}
+
+impl LeafOffsets {
+    fn new(map: &SourceMap, full: &Rendered, origin: &Origin) -> Option<Self> {
+        let span = &origin.rendered;
+        let text = full.text.get(span.clone())?;
+        let first = full.prefixes.partition_point(|prefix| prefix.end <= span.start);
+        let mut content = String::new();
+        let mut prefixes = vec![];
+        let (mut cursor, mut width) = (0, 0);
+        for prefix in full.prefixes[first..].iter().take_while(|prefix| prefix.start < span.end) {
+            let start = prefix.start.saturating_sub(span.start);
+            let end = prefix.end.min(span.end) - span.start;
+            content.push_str(text.get(cursor..start)?);
+            width += end - start;
+            prefixes.push((start..end, width));
+            cursor = end;
+        }
+        let value = if prefixes.is_empty() {
+            text
+        } else {
+            content.push_str(text.get(cursor..)?);
+            &content
+        };
+        let source = map.offsets(origin.source, value, origin.kind, origin.partial)?;
+        Some(Self { source, prefixes })
+    }
+
+    fn source_byte(&self, rendered: usize, end: bool) -> usize {
+        let next = self.prefixes.partition_point(|(span, _)| span.end <= rendered);
+        let before = next.checked_sub(1).map_or(0, |previous| self.prefixes[previous].1);
+        let inside = self.prefixes.get(next).map_or(0, |(span, _)| rendered.saturating_sub(span.start));
+        self.source.source_byte(rendered - before - inside, end)
+    }
+}
+
 struct Locator<'a> {
-    document: &'a Document,
+    source: SourceMap<'a>,
     full: &'a Rendered,
     exact: Vec<Option<bool>>,
     cursor: (usize, usize, u32),
+    decoded: Option<(usize, Option<LeafOffsets>)>,
 }
 
 impl<'a> Locator<'a> {
     fn new(document: &'a Document, full: &'a Rendered) -> Self {
-        Self { document, full, exact: vec![None; full.origins.len()], cursor: (usize::MAX, 0, 0) }
+        Self {
+            source: SourceMap::new(document),
+            full,
+            exact: vec![None; full.origins.len()],
+            cursor: (usize::MAX, 0, 0),
+            decoded: None,
+        }
     }
 
-    fn exact(&mut self, index: usize) -> bool {
-        let (rendered, source) = &self.full.origins[index];
-        *self.exact[index].get_or_insert_with(|| {
-            self.full.text.get(rendered.clone()).is_some_and(|text| text == self.document.source(*source))
-        })
+    fn narrow_spoiler_ranges(&mut self, dropped: &mut [Styled], base: usize) {
+        for entity in dropped {
+            if entity.fragment && matches!(entity.source, Some((Feature::Spoiler, _))) {
+                let start = base + entity.span.start;
+                let text = &self.full.text[start..base + entity.span.end];
+                let span = start..start + text.trim_end_matches('\n').len();
+                entity.source = Some((Feature::Spoiler, self.fragment_range(span)));
+            }
+        }
     }
 
-    fn offset(&mut self, index: usize, at: usize) -> u32 {
-        let (rendered, source) = &self.full.origins[index];
-        let (origin, byte, units) = self.cursor;
-        let (from, counted) = if origin == index && byte <= at { (byte, units) } else { (rendered.start, 0) };
-        let units = counted + self.full.text[from..at].encode_utf16().count() as u32;
+    fn fragment_range(&mut self, span: Span<usize>) -> Option<Range> {
+        if span.is_empty() {
+            return None;
+        }
+        let origins = &self.full.origins;
+        let first = origins.partition_point(|origin| origin.rendered.end <= span.start);
+        let last = origins.partition_point(|origin| origin.rendered.start < span.end).checked_sub(1)?;
+        if first > last {
+            return None;
+        }
+        let start = self.fragment_offset(first, span.start.max(origins[first].rendered.start), false)?;
+        let end = self.fragment_offset(last, span.end.min(origins[last].rendered.end), true)?;
+        (end >= start).then_some(Range { start, end })
+    }
+
+    fn fragment_offset(&mut self, index: usize, at: usize, end: bool) -> Option<u32> {
+        let origin = &self.full.origins[index];
+        if matches!(origin.kind, OriginKind::Atomic | OriginKind::LinkDestination) {
+            return self.atomic_offset(origin, at, end);
+        }
+        if self.decoded.as_ref().is_none_or(|(previous, _)| *previous != index) {
+            self.decoded = Some((index, LeafOffsets::new(&self.source, self.full, origin)));
+        }
+        let offsets = self.decoded.as_ref()?.1.as_ref()?;
+        let byte = offsets.source_byte(at - origin.rendered.start, end);
+        Some(self.source.offset(origin.source, byte))
+    }
+
+    fn atomic_offset(&self, origin: &Origin, at: usize, end: bool) -> Option<u32> {
+        let edge = if end {
+            origin.rendered.end
+        } else {
+            let mut start = origin.rendered.start;
+            let first = self.full.prefixes.partition_point(|prefix| prefix.end <= start);
+            for prefix in &self.full.prefixes[first..] {
+                if prefix.start > start {
+                    break;
+                }
+                start = prefix.end.min(origin.rendered.end);
+            }
+            start
+        };
+        if at != edge {
+            return None;
+        }
+        let source = if origin.kind == OriginKind::LinkDestination {
+            self.source.link_destination(origin.source)?
+        } else {
+            origin.source
+        };
+        Some(if end { source.end } else { source.start })
+    }
+
+    fn offset(&mut self, index: usize, at: usize) -> Option<u32> {
+        let origin = &self.full.origins[index];
+        let text = self.full.text.get(origin.rendered.clone())?;
+        let exact = *self.exact[index].get_or_insert_with(|| text == self.source.document.source(origin.source));
+        if !exact {
+            return None;
+        }
+        let at = at - origin.rendered.start;
+        let (previous, byte, units) = self.cursor;
+        let (from, counted) = if previous == index && byte <= at { (byte, units) } else { (0, 0) };
+        let units = counted + text[from..at].encode_utf16().count() as u32;
         self.cursor = (index, at, units);
-        source.start + units
+        Some(origin.source.start + units)
     }
 
     fn start(&mut self, at: usize) -> (u32, bool) {
         let origins = &self.full.origins;
-        let first = origins.partition_point(|(rendered, _)| rendered.end <= at);
+        let first = origins.partition_point(|origin| origin.rendered.end <= at);
         match origins.get(first) {
-            Some(_) if origins[first].0.start <= at && self.exact(first) => (self.offset(first, at), true),
-            Some(origin) if origin.0.start <= at => (origin.1.start, false),
-            _ => (first.checked_sub(1).map_or(0, |previous| origins[previous].1.end), false),
+            Some(origin) if origin.rendered.start <= at => {
+                self.offset(first, at).map_or((origin.source.start, false), |at| (at, true))
+            }
+            _ => (first.checked_sub(1).map_or(0, |previous| origins[previous].source.end), false),
         }
     }
 
     fn range(&mut self, span: &Span<usize>) -> Range {
         let origins = &self.full.origins;
         let (start, _) = self.start(span.start);
-        let last = origins.partition_point(|(rendered, _)| rendered.start < span.end);
+        let last = origins.partition_point(|origin| origin.rendered.start < span.end);
         let end = match last.checked_sub(1) {
-            Some(index) if span.end <= origins[index].0.end => {
-                if self.exact(index) {
-                    self.offset(index, span.end)
-                } else {
-                    origins[index].1.end
-                }
+            Some(index) if span.end <= origins[index].rendered.end => {
+                self.offset(index, span.end).unwrap_or(origins[index].source.end)
             }
-            _ => origins.get(last).map_or(self.document.end().offset, |next| next.1.start),
+            _ => origins.get(last).map_or(self.source.document.end().offset, |next| next.source.start),
         };
         Range { start, end: end.max(start) }
     }

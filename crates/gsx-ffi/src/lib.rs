@@ -6,7 +6,9 @@ use std::ptr;
 use std::sync::LazyLock;
 
 use gsx_core::document::{self, Media as CoreMedia};
-use gsx_core::project::{Facts as CoreFacts, Format, MediaFact as CoreMediaFact, MediaKind, Overflow, Placement};
+use gsx_core::project::{
+    FACT_MAX_ITEMS, Facts as CoreFacts, Format, MediaFact as CoreMediaFact, MediaKind, Overflow, Placement,
+};
 use gsx_core::{targets, wire};
 
 pub use gsx_core::VERSION;
@@ -185,15 +187,16 @@ pub extern "C" fn gsx_facts_default() -> Facts {
 
 impl Facts {
     /// # Safety
-    /// `items` is `NULL` with `items_len` 0, or points to `items_len` entries whose `id` points to
-    /// `id_len` bytes and whose `alt` is `NULL` or points to `alt_len` bytes.
+    /// `items` is `NULL` with `items_len` 0 or over the ceiling, or points to `items_len` entries
+    /// whose `id` points to `id_len` bytes and whose `alt` is `NULL` or points to `alt_len` bytes.
     unsafe fn items(&self) -> Result<Option<Vec<CoreMediaFact<'_>>>, String> {
-        if self.items.is_null() && self.items_len == 0 {
+        let over = self.items_len > FACT_MAX_ITEMS;
+        if self.items.is_null() && (self.items_len == 0 || over) {
             return Ok(None);
         }
         // SAFETY: the caller promises `items_len` readable entries.
         let entries = unsafe { slice(self.items, self.items_len, "items") }?;
-        let mut list = Vec::with_capacity(entries.len());
+        let mut list = Vec::with_capacity(if over { 0 } else { entries.len() });
         for entry in entries {
             // SAFETY: the caller promises each entry's pointers.
             let id = unsafe { string(entry.id, entry.id_len, "item id") }?;
@@ -206,7 +209,9 @@ impl Facts {
                 GSX_FORMAT_AUDIO => Format::Audio,
                 other => return Err(format!("item format {other} is not GSX_FORMAT_*")),
             };
-            list.push(CoreMediaFact { id, format, alt, spoiler: entry.spoiler != 0, inline: entry.inline != 0 });
+            if !over {
+                list.push(CoreMediaFact { id, format, alt, spoiler: entry.spoiler != 0, inline: entry.inline != 0 });
+            }
         }
         Ok(Some(list))
     }
@@ -294,9 +299,9 @@ pub unsafe extern "C" fn gsx_serialize(
 /// # Safety
 /// As for `gsx_parse`; `target` points to `target_len` bytes; `facts` is `NULL` (no facts) or
 /// points to a `gsx_facts` whose `title`, `target_url` and `spoiler_text` are `NULL` or point to
-/// their respective byte lengths, and whose `items` is `NULL` with `items_len` 0 (no items fact)
-/// or points to `items_len` aligned media facts, each `id` and `alt` as `id` and `cover` of
-/// `gsx_parse` media.
+/// their respective byte lengths. `items` is `NULL` with `items_len` 0 (no items fact) or greater
+/// than `gsx_fact_max_items()` (a count-only refusal), or points to `items_len` aligned media
+/// facts, each `id` and `alt` as `id` and `cover` of `gsx_parse` media.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gsx_project(
     text: *const u8,
@@ -319,10 +324,18 @@ pub unsafe extern "C" fn gsx_project(
                 return Ok(wire::project(text, &media, target, &CoreFacts::default()));
             };
             let items = facts.items()?;
+            let count = facts.items_len;
             let facts = facts.core(items.as_deref())?;
-            wire::refused(&facts).map_or_else(|| Ok(wire::project(text, &media, target, &facts)), Err)
+            wire::refused_items(count as u64)
+                .or_else(|| wire::refused(&facts))
+                .map_or_else(|| Ok(wire::project(text, &media, target, &facts)), Err)
         })
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gsx_fact_max_items() -> usize {
+    FACT_MAX_ITEMS
 }
 
 /// # Safety
@@ -619,6 +632,33 @@ mod tests {
         // SAFETY: a local slot.
         let output = unsafe { gsx_targets(&raw mut error) };
         assert_eq!(read(output, error).unwrap(), wire::targets());
+    }
+
+    #[test]
+    fn refuses_oversized_item_counts_after_binding_validation() {
+        let id = b"bad id";
+        let item = MediaFact {
+            id: id.as_ptr(),
+            id_len: id.len(),
+            format: GSX_FORMAT_IMAGE,
+            alt: ptr::null(),
+            alt_len: 0,
+            spoiler: 0,
+            inline: 0,
+        };
+        let count = gsx_fact_max_items() + 1;
+        let mut items = vec![item; count];
+        let count_only = Facts { items_len: count, ..gsx_facts_default() };
+        let listed = Facts { items: items.as_ptr(), ..count_only };
+        for facts in [&count_only, &listed] {
+            assert_eq!(project(b"\xff", "x-plain", Some(facts)).unwrap_err(), "items has 1025 entries, over 1024");
+            assert_eq!(project(b"\xff", "missing", Some(facts)).unwrap_err(), "unknown target \"missing\"");
+            let bad = Facts { title: b"\xff".as_ptr(), title_len: 1, ..*facts };
+            assert_eq!(project(b"", "x-plain", Some(&bad)).unwrap_err(), "title must be UTF-8");
+        }
+        items[count - 1].format = 4;
+        let listed = Facts { items: items.as_ptr(), ..count_only };
+        assert_eq!(project(b"", "x-plain", Some(&listed)).unwrap_err(), "item format 4 is not GSX_FORMAT_*");
     }
 
     #[test]

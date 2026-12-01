@@ -4,6 +4,9 @@ use crate::syntax::{CharKind, classify};
 pub fn serialize(document: &Document) -> String {
     canonical(document)
         .or_else(|| {
+            if document.is_normalized() {
+                return None;
+            }
             let media = placed(document);
             parse(document.text(), &media).ok().and_then(|normalized| canonical(&normalized))
         })

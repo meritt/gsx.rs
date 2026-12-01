@@ -5,7 +5,7 @@ use crate::syntax::util::char::{after_index, whitespace};
 
 pub fn start(tokenizer: &mut Tokenizer) -> State {
     if tokenizer.current == Some(b'$') && !tokenizer.previous.is_some_and(|byte| byte.is_ascii_digit()) {
-        tokenizer.tokenize_state.seen = false;
+        tokenizer.tokenize_state.gsx_math_seen = false;
         tokenizer.tokenize_state.gsx_math_trailing_ws = false;
         tokenizer.tokenize_state.gsx_math_slashes = 0;
         tokenizer.enter(Name::GsxMath);
@@ -24,7 +24,7 @@ pub fn inside(tokenizer: &mut Tokenizer) -> State {
     match tokenizer.current {
         None => State::Nok,
         Some(b'$') => {
-            if !tokenizer.tokenize_state.seen {
+            if !tokenizer.tokenize_state.gsx_math_seen {
                 return State::Nok;
             }
             if tokenizer.tokenize_state.gsx_math_slashes % 2 == 1 {
@@ -45,7 +45,7 @@ pub fn inside(tokenizer: &mut Tokenizer) -> State {
             }
         }
         Some(b'\n') => {
-            if !tokenizer.tokenize_state.seen {
+            if !tokenizer.tokenize_state.gsx_math_seen {
                 return State::Nok;
             }
             tokenizer.tokenize_state.gsx_math_slashes = 0;
@@ -56,11 +56,11 @@ pub fn inside(tokenizer: &mut Tokenizer) -> State {
             State::Next(StateName::GsxMathInside)
         }
         Some(byte) => {
-            if !tokenizer.tokenize_state.seen {
+            if !tokenizer.tokenize_state.gsx_math_seen {
                 if char_at(tokenizer.parse_state.bytes, tokenizer.point.index as usize, byte).is_none_or(whitespace) {
                     return State::Nok;
                 }
-                tokenizer.tokenize_state.seen = true;
+                tokenizer.tokenize_state.gsx_math_seen = true;
             }
             if byte == b'\\' {
                 tokenizer.tokenize_state.gsx_math_slashes += 1;

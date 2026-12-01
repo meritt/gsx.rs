@@ -41,30 +41,41 @@ impl Units {
     }
 }
 
+fn x_separator(char: char) -> bool {
+    char.is_whitespace() || matches!(char, '\\' | '<' | '>' | '{' | '}')
+}
+
 pub fn x_urls(text: &str, maximum: Option<usize>) -> Option<Vec<Range<usize>>> {
-    if !text.contains('.') {
-        return Some(vec![]);
+    let ceiling = maximum.map(|maximum| maximum.saturating_mul(twitter::MAX_URL_LENGTH) / X_URL_WEIGHT);
+    let bytes = text.as_bytes();
+    let mut urls = vec![];
+    let mut end = 0;
+    for (dot, _) in text.match_indices('.') {
+        let suffix = &text[dot + 1..];
+        if dot < end || dot == 0 || bytes[dot - 1].is_ascii_whitespace() || !twitter::possible_tld(suffix) {
+            continue;
+        }
+        if end == 0
+            && let Some(ceiling) = ceiling
+            && text.len() > ceiling
+            && text.encode_utf16().count() > ceiling
+        {
+            return None;
+        }
+        let start = end + text[end..dot].rfind(x_separator).unwrap_or(0);
+        end = suffix.find(x_separator).map_or(text.len(), |offset| dot + 1 + offset);
+        twitter::byte_urls(&text[start..end], start, dot - start, &mut urls);
     }
-    if let Some(ceiling) = maximum.map(|maximum| maximum.saturating_mul(twitter::MAX_URL_LENGTH) / X_URL_WEIGHT)
-        && text.len() > ceiling
-        && text.encode_utf16().count() > ceiling
-    {
-        return None;
-    }
-    let units = Units::new(text);
-    Some(twitter::urls(&units.units).into_iter().filter_map(|range| units.bytes(range)).collect())
+    Some(urls)
 }
 
 pub fn bare_urls(text: &str, x: bool, mastodon: bool) -> Vec<Range<usize>> {
-    if !(x || mastodon) || !text.contains('.') {
-        return vec![];
+    let mut urls = if x { x_urls(text, None).unwrap_or_default() } else { vec![] };
+    if mastodon && text.contains('.') {
+        let units = Units::new(text);
+        urls.extend(mastodon::urls(&units.units).into_iter().filter_map(|range| units.bytes(range)));
     }
-    let units = Units::new(text);
-    let mut urls = if x { twitter::urls(&units.units) } else { vec![] };
-    if mastodon {
-        urls.extend(mastodon::urls(&units.units));
-    }
-    urls.into_iter().filter_map(|range| units.bytes(range)).collect()
+    urls
 }
 
 pub fn mastodon_entities(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {

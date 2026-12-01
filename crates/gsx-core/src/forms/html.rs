@@ -615,16 +615,11 @@ impl Html {
                 };
                 if text != alt {
                     let when = if text.is_empty() { When::Empty } else { When::Truncated };
-                    let (class, reason) = context.target.rule(Feature::Media).outcome(Some(when));
                     let unit = limit.map_or(measure::Unit::CodePoints, |limit| limit.unit);
                     context.record(Change {
-                        class,
-                        feature: Feature::Media,
-                        reason,
-                        field: FieldName::Alt,
-                        range: figure.range,
                         truncated: Some(Truncated { unit, maximum: room as u32, value: value as u32, exact: false }),
                         slot: Some(Slot { block: None, item: *item as u32 }),
+                        ..context.target.change(Feature::Media, Some(when), FieldName::Alt, figure.range)
                     });
                     context.published_alt(*item, Some(text.clone()).filter(|text| !text.is_empty()));
                 }

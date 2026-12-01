@@ -1,9 +1,9 @@
 mod support;
 
 use gsx_core::document::{Document, parse};
-use gsx_core::project::{Facts, MediaKind, Options, Search, Target, project_with};
-use gsx_core::targets::TARGETS;
-use support::{Json, LONE_SURROGATE};
+use gsx_core::project::{Facts, FieldName, MediaKind, Options, Search, Target, project_with};
+use gsx_core::targets::{TARGETS, target};
+use support::LONE_SURROGATE;
 
 const MAXIMA: [usize; 4] = [6, 17, 40, 120];
 
@@ -74,13 +74,8 @@ fn generated(seed: u64) -> String {
 }
 
 fn corpus() -> Vec<Document> {
-    let path = format!("{}/../../testdata/corpus/document.jsonl", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read_to_string(path)
-        .unwrap()
-        .split('\n')
-        .skip(1)
-        .filter(|line| !line.is_empty())
-        .map(Json::parse)
+    support::records("document.jsonl")
+        .iter()
         .filter_map(|case| {
             let markdown = case.get("markdown").str()?;
             if markdown.len() > 1000 || markdown.contains(LONE_SURROGATE) || !case.get("media").array().is_empty() {
@@ -140,15 +135,52 @@ fn monotone_search_matches_exhaustive_on_generated_inputs() {
     }
 }
 
+const FIT_SIZES: [usize; 4] = [5_000, 10_000, 20_000, 40_000];
+const FIT_SEARCHES: [Search; 2] = [Search::Monotone, Search::Exhaustive];
+
+fn fitting_document(size: usize) -> Document {
+    parse(&"word, https://example.com/x 12 ".repeat(size / 31), &[]).unwrap()
+}
+
+fn fitting_options(size: usize, search: Search) -> Options {
+    Options { search: Some(search), maximum: Some(size / 2) }
+}
+
 #[test]
-#[ignore = "timing note: run with --release --ignored --nocapture"]
-fn fitting_scales() {
-    let target = TARGETS.iter().find(|target| target.name == "tiktok-plain").unwrap();
-    for size in [5_000, 10_000, 20_000, 40_000] {
-        let markdown = "word, https://example.com/x 12 ".repeat(size / 31);
-        let document = parse(&markdown, &[]).unwrap();
-        for search in [Search::Monotone, Search::Exhaustive] {
-            let options = Options { search: Some(search), maximum: Some(size / 2) };
+fn fitting_searches_agree_on_growing_inputs() {
+    let target = target("tiktok-plain").unwrap();
+    let video = Facts { media: Some(MediaKind::Video), media_count: 1, ..Facts::default() };
+    for size in FIT_SIZES {
+        let document = fitting_document(size);
+        for facts in [Facts::default(), video] {
+            let [monotone, exhaustive] =
+                FIT_SEARCHES.map(|search| project_with(&document, target, &facts, &fitting_options(size, search)));
+            assert_eq!(monotone, exhaustive, "{size}");
+            let fitted = &monotone.field(FieldName::Text).unwrap().text;
+            if facts.media.is_none() {
+                assert_eq!(fitted, document.text().trim_end(), "{size}");
+            } else {
+                assert!(fitted.starts_with("word, https://example.com/x 12 ") && fitted.ends_with('…'), "{size}");
+                let measured = monotone
+                    .measurements
+                    .iter()
+                    .find(|measurement| measurement.field == FieldName::Text && measurement.maximum.is_some())
+                    .unwrap();
+                assert_eq!(measured.maximum, Some(size / 2), "{size}");
+                assert!(measured.value <= size / 2, "{size}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_fitting_searches() {
+    let target = target("tiktok-plain").unwrap();
+    for size in FIT_SIZES {
+        let document = fitting_document(size);
+        for search in FIT_SEARCHES {
+            let options = fitting_options(size, search);
             let start = std::time::Instant::now();
             let projection = project_with(&document, target, &Facts::default(), &options);
             println!("{size} {search:?} {:?} {}", start.elapsed(), projection.fields[0].text.len());

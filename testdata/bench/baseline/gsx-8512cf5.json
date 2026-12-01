@@ -1,0 +1,2328 @@
+{
+  "environment": {
+    "cpu": "Apple M1 Pro",
+    "date": "2026-12-01T06:48:01Z",
+    "platform": "macos 27.2.0 aarch64",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "memory": "peak heap growth of one parse, counting allocator",
+  "reference": {
+    "commit": "8512cf5e6ab66fdfc715b7f05739a3e8f8d0325e",
+    "dirty": false,
+    "implementation": "gsx-native"
+  },
+  "results": [
+    {
+      "documents": 91,
+      "group": "typical",
+      "id": "typical",
+      "memory": {
+        "allocations": 7569,
+        "deltaKiB": 109.888
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.43,
+        "min": 1.402,
+        "p95": 1.525,
+        "samples": 100
+      },
+      "units": 112952
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-4k",
+      "memory": {
+        "allocations": 4745,
+        "deltaKiB": 428.961,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.374,
+        "min": 0.372,
+        "p95": 0.383,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 0.155,
+          "min": 0.154,
+          "p95": 0.156,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 0.19,
+          "min": 0.189,
+          "p95": 0.192,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": false,
+          "median": 0.036,
+          "min": 0.036,
+          "p95": 0.037,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.294,
+          "min": 0.293,
+          "p95": 0.302,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 0.112,
+          "min": 0.111,
+          "p95": 0.113,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": false,
+          "median": 0.016,
+          "min": 0.016,
+          "p95": 0.017,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.268,
+          "min": 0.268,
+          "p95": 0.273,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": false,
+          "median": 0.019,
+          "min": 0.019,
+          "p95": 0.019,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.164,
+          "min": 0.163,
+          "p95": 0.166,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 0.228,
+          "min": 0.224,
+          "p95": 0.23,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": false,
+          "median": 0.03,
+          "min": 0.03,
+          "p95": 0.031,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 0.038,
+          "min": 0.037,
+          "p95": 0.039,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": false,
+          "median": 0.039,
+          "min": 0.039,
+          "p95": 0.041,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": false,
+          "median": 0.038,
+          "min": 0.037,
+          "p95": 0.038,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 0.041,
+          "min": 0.041,
+          "p95": 0.042,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.019,
+          "min": 0.019,
+          "p95": 0.019,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.052,
+          "min": 0.052,
+          "p95": 0.053,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": false,
+          "median": 0.04,
+          "min": 0.04,
+          "p95": 0.04,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": false,
+          "median": 0.048,
+          "min": 0.047,
+          "p95": 0.049,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 0.048,
+          "min": 0.048,
+          "p95": 0.049,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 0.226,
+          "min": 0.223,
+          "p95": 0.232,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 0.216,
+          "min": 0.212,
+          "p95": 0.218,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.017,
+          "min": 0.017,
+          "p95": 0.017,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": false,
+          "median": 0.02,
+          "min": 0.019,
+          "p95": 0.02,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.016,
+          "min": 0.016,
+          "p95": 0.017,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 0.088,
+          "min": 0.088,
+          "p95": 0.092,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 0.216,
+          "min": 0.214,
+          "p95": 0.221,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": false,
+          "median": 0.021,
+          "min": 0.021,
+          "p95": 0.021,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 0.94,
+        "fullMs": 0.386,
+        "halfMs": 0.175,
+        "halfOutcome": "accepted",
+        "halfUnits": 1653
+      },
+      "units": 3857
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-32k",
+      "memory": {
+        "allocations": 38913,
+        "deltaKiB": 3604.164,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 3.126,
+        "min": 3.113,
+        "p95": 3.187,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 0.719,
+          "min": 0.713,
+          "p95": 0.74,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 1.582,
+          "min": 1.573,
+          "p95": 1.626,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.734,
+          "min": 0.726,
+          "p95": 0.743,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.673,
+          "min": 0.664,
+          "p95": 0.694,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 0.924,
+          "min": 0.915,
+          "p95": 0.972,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": false,
+          "median": 0.128,
+          "min": 0.127,
+          "p95": 0.131,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.523,
+          "min": 0.517,
+          "p95": 0.54,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.625,
+          "min": 0.616,
+          "p95": 0.654,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.639,
+          "min": 0.633,
+          "p95": 0.657,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 1.96,
+          "min": 1.947,
+          "p95": 2.077,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.808,
+          "min": 0.803,
+          "p95": 0.821,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 0.865,
+          "min": 0.863,
+          "p95": 0.901,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 2.025,
+          "min": 2.004,
+          "p95": 2.082,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 1.96,
+          "min": 1.894,
+          "p95": 1.989,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 1.045,
+          "min": 1.013,
+          "p95": 1.074,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.147,
+          "min": 0.146,
+          "p95": 0.153,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.26,
+          "min": 0.259,
+          "p95": 0.266,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 1.093,
+          "min": 1.09,
+          "p95": 1.151,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": false,
+          "median": 0.385,
+          "min": 0.384,
+          "p95": 0.397,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 1.15,
+          "min": 1.148,
+          "p95": 1.187,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 0.733,
+          "min": 0.723,
+          "p95": 0.754,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 1.905,
+          "min": 1.854,
+          "p95": 1.94,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.13,
+          "min": 0.129,
+          "p95": 0.135,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 0.515,
+          "min": 0.506,
+          "p95": 0.529,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.128,
+          "min": 0.127,
+          "p95": 0.132,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 0.509,
+          "min": 0.506,
+          "p95": 0.52,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 1.827,
+          "min": 1.816,
+          "p95": 1.874,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 0.576,
+          "min": 0.573,
+          "p95": 0.656,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 3.203,
+        "halfMs": 1.563,
+        "halfOutcome": "accepted",
+        "halfUnits": 15979
+      },
+      "units": 32509
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-128k",
+      "memory": {
+        "allocations": 155717,
+        "deltaKiB": 14474.043,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 12.959,
+        "min": 12.876,
+        "p95": 13.263,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 2.948,
+          "min": 2.727,
+          "p95": 3.513,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 6.36,
+          "min": 6.341,
+          "p95": 6.704,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 2.45,
+          "min": 2.287,
+          "p95": 2.547,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 1.911,
+          "min": 1.89,
+          "p95": 1.984,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 3.696,
+          "min": 3.682,
+          "p95": 3.77,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 5.095,
+          "min": 4.967,
+          "p95": 5.302,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 1.525,
+          "min": 1.329,
+          "p95": 1.662,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 1.627,
+          "min": 1.579,
+          "p95": 1.862,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 2.536,
+          "min": 2.48,
+          "p95": 2.647,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 7.874,
+          "min": 7.863,
+          "p95": 7.925,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 1.942,
+          "min": 1.906,
+          "p95": 2.199,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 3.483,
+          "min": 3.471,
+          "p95": 3.547,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 3.425,
+          "min": 3.385,
+          "p95": 3.6,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 3.326,
+          "min": 3.246,
+          "p95": 3.478,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 4.113,
+          "min": 3.975,
+          "p95": 4.328,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.616,
+          "min": 0.586,
+          "p95": 0.689,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 1.069,
+          "min": 1.006,
+          "p95": 1.124,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 2.501,
+          "min": 2.476,
+          "p95": 2.534,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 7.31,
+          "min": 7.241,
+          "p95": 8.544,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 4.692,
+          "min": 4.621,
+          "p95": 4.862,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 2.52,
+          "min": 2.466,
+          "p95": 2.642,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 7.621,
+          "min": 7.574,
+          "p95": 7.899,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.54,
+          "min": 0.52,
+          "p95": 0.599,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 1.311,
+          "min": 1.305,
+          "p95": 1.439,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.537,
+          "min": 0.502,
+          "p95": 0.625,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 2.198,
+          "min": 2.117,
+          "p95": 2.579,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 7.259,
+          "min": 7.205,
+          "p95": 7.441,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 1.502,
+          "min": 1.403,
+          "p95": 1.636,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 1.05,
+        "fullMs": 13.654,
+        "halfMs": 6.579,
+        "halfOutcome": "accepted",
+        "halfUnits": 65018
+      },
+      "units": 130587
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "prose-128k",
+      "memory": {
+        "allocations": 56,
+        "deltaKiB": 954.123,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.108,
+        "min": 2.064,
+        "p95": 2.185,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 2.176,
+          "min": 2.167,
+          "p95": 2.256,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 7.841,
+          "min": 7.77,
+          "p95": 8.039,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.393,
+          "min": 0.389,
+          "p95": 0.403,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.327,
+          "min": 0.316,
+          "p95": 0.346,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 1.551,
+          "min": 1.507,
+          "p95": 1.59,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 2.047,
+          "min": 2.033,
+          "p95": 2.106,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.162,
+          "min": 0.16,
+          "p95": 0.168,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.333,
+          "min": 0.332,
+          "p95": 0.346,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 1.376,
+          "min": 1.367,
+          "p95": 1.456,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 7.039,
+          "min": 6.948,
+          "p95": 7.197,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.535,
+          "min": 0.527,
+          "p95": 0.556,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 2.05,
+          "min": 2.029,
+          "p95": 2.075,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 0.694,
+          "min": 0.677,
+          "p95": 0.708,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 0.681,
+          "min": 0.666,
+          "p95": 0.693,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 1.447,
+          "min": 1.403,
+          "p95": 1.468,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.211,
+          "min": 0.21,
+          "p95": 0.22,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.046,
+          "min": 0.046,
+          "p95": 0.048,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 0.546,
+          "min": 0.541,
+          "p95": 0.552,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 1.666,
+          "min": 1.624,
+          "p95": 1.693,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 2.123,
+          "min": 2.104,
+          "p95": 2.157,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 1.546,
+          "min": 1.54,
+          "p95": 1.558,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 7.438,
+          "min": 7.383,
+          "p95": 7.615,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.038,
+          "min": 0.038,
+          "p95": 0.038,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 1.114,
+          "min": 1.103,
+          "p95": 1.127,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.026,
+          "min": 0.025,
+          "p95": 0.027,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 1.238,
+          "min": 1.234,
+          "p95": 1.249,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 6.042,
+          "min": 5.979,
+          "p95": 6.091,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 1.473,
+          "min": 1.46,
+          "p95": 1.505,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 2.083,
+        "halfMs": 1.048,
+        "halfOutcome": "accepted",
+        "halfUnits": 65487
+      },
+      "units": 131057
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "prose-256k",
+      "memory": {
+        "allocations": 56,
+        "deltaKiB": 1906.303,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.671,
+        "min": 4.517,
+        "p95": 7.635,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 4.364,
+          "min": 4.332,
+          "p95": 4.429,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 16.073,
+          "min": 15.769,
+          "p95": 17.655,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.625,
+          "min": 0.619,
+          "p95": 0.709,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.563,
+          "min": 0.549,
+          "p95": 0.579,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 3.339,
+          "min": 3.218,
+          "p95": 3.53,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 2.154,
+          "min": 2.134,
+          "p95": 2.181,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.246,
+          "min": 0.244,
+          "p95": 0.272,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.565,
+          "min": 0.555,
+          "p95": 0.576,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 2.784,
+          "min": 2.732,
+          "p95": 3.055,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 14.336,
+          "min": 14.11,
+          "p95": 15.392,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.9,
+          "min": 0.89,
+          "p95": 0.916,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 4.349,
+          "min": 4.165,
+          "p95": 4.558,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 0.953,
+          "min": 0.919,
+          "p95": 1.025,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 0.905,
+          "min": 0.896,
+          "p95": 0.926,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 3.192,
+          "min": 3.131,
+          "p95": 3.541,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.427,
+          "min": 0.423,
+          "p95": 0.45,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.082,
+          "min": 0.081,
+          "p95": 0.083,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 0.924,
+          "min": 0.918,
+          "p95": 0.942,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 2.136,
+          "min": 2.009,
+          "p95": 3.681,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 4.695,
+          "min": 4.481,
+          "p95": 4.999,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 3.108,
+          "min": 3.065,
+          "p95": 3.133,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 15.192,
+          "min": 14.868,
+          "p95": 16.285,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.075,
+          "min": 0.074,
+          "p95": 0.076,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 2.063,
+          "min": 2.014,
+          "p95": 2.143,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.051,
+          "min": 0.05,
+          "p95": 0.052,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 2.524,
+          "min": 2.494,
+          "p95": 2.565,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 12.267,
+          "min": 12.126,
+          "p95": 12.777,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 2.858,
+          "min": 2.818,
+          "p95": 2.933,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 1.12,
+        "fullMs": 4.549,
+        "halfMs": 2.095,
+        "halfOutcome": "accepted",
+        "halfUnits": 131057
+      },
+      "units": 262114
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "units",
+      "memory": {
+        "allocations": 54,
+        "deltaKiB": 769.939,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.771,
+        "min": 1.74,
+        "p95": 1.822,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.97,
+        "fullMs": 1.727,
+        "halfMs": 0.882,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262144
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "inline-depth",
+      "memory": {
+        "allocations": 153176,
+        "deltaKiB": 19468.969,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.103,
+        "min": 9.283,
+        "p95": 10.872,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.16,
+        "fullMs": 9.878,
+        "halfMs": 4.432,
+        "halfOutcome": "accepted",
+        "halfUnits": 33500
+      },
+      "units": 67000
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-text",
+      "memory": {
+        "allocations": 49412,
+        "deltaKiB": 9825.068,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.314,
+        "min": 7.196,
+        "p95": 7.494,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 7.324,
+        "halfMs": 3.611,
+        "halfOutcome": "accepted",
+        "halfUnits": 16382
+      },
+      "units": 32766
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-blank",
+      "memory": {
+        "allocations": 155818,
+        "deltaKiB": 11231.066,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 8.924,
+        "min": 8.762,
+        "p95": 9.31,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 8.882,
+        "halfMs": 4.343,
+        "halfOutcome": "accepted",
+        "halfUnits": 12285
+      },
+      "units": 24573
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-heading",
+      "memory": {
+        "allocations": 262324,
+        "deltaKiB": 24462.94,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 16.188,
+        "min": 15.764,
+        "p95": 16.588,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.1,
+        "fullMs": 15.942,
+        "halfMs": 7.417,
+        "halfOutcome": "accepted",
+        "halfUnits": 32764
+      },
+      "units": 65532
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "hard-breaks",
+      "memory": {
+        "allocations": 7400,
+        "deltaKiB": 864.951,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.646,
+        "min": 0.633,
+        "p95": 0.673,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 0.64,
+        "halfMs": 0.322,
+        "halfOutcome": "accepted",
+        "halfUnits": 2045
+      },
+      "units": 4093
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "emphasis-delimiters",
+      "memory": {
+        "allocations": 2033,
+        "deltaKiB": 444.82,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.689,
+        "min": 4.575,
+        "p95": 4.895,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 4.57,
+        "halfMs": 2.228,
+        "halfOutcome": "accepted",
+        "halfUnits": 63042
+      },
+      "units": 129086
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-starts",
+      "memory": {
+        "allocations": 40691,
+        "deltaKiB": 2281.941,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.863,
+        "min": 4.764,
+        "p95": 5.002,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 4.815,
+        "halfMs": 2.379,
+        "halfOutcome": "accepted",
+        "halfUnits": 60010
+      },
+      "units": 120020
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "escapes",
+      "memory": {
+        "allocations": 24722,
+        "deltaKiB": 3612.593,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.33,
+        "min": 1.307,
+        "p95": 1.349,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.97,
+        "fullMs": 1.295,
+        "halfMs": 0.662,
+        "halfOutcome": "accepted",
+        "halfUnits": 6141
+      },
+      "units": 12285
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "list-items",
+      "memory": {
+        "allocations": 204995,
+        "deltaKiB": 19654.362,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 13.217,
+        "min": 12.994,
+        "p95": 13.619,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.06,
+        "fullMs": 13.217,
+        "halfMs": 6.352,
+        "halfOutcome": "accepted",
+        "halfUnits": 16380
+      },
+      "units": 32764
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "container-depth",
+      "memory": {
+        "allocations": 6396,
+        "deltaKiB": 29120.742,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.999,
+        "min": 10.718,
+        "p95": 12.252,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.19,
+        "fullMs": 10.903,
+        "halfMs": 4.778,
+        "halfOutcome": "accepted",
+        "halfUnits": 64000
+      },
+      "units": 128000
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "table-cells",
+      "memory": {
+        "allocations": 110945,
+        "deltaKiB": 10397.152,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.181,
+        "min": 5.972,
+        "p95": 6.414,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 5.858,
+        "halfMs": 2.871,
+        "halfOutcome": "accepted",
+        "halfUnits": 13524
+      },
+      "units": 27024
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "paired-highlight",
+      "memory": {
+        "allocations": 13438,
+        "deltaKiB": 1799.378,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.807,
+        "min": 0.78,
+        "p95": 0.891,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 0.774,
+        "halfMs": 0.39,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "paired-spoiler",
+      "memory": {
+        "allocations": 13438,
+        "deltaKiB": 1799.378,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.788,
+        "min": 0.779,
+        "p95": 0.816,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.97,
+        "fullMs": 0.779,
+        "halfMs": 0.396,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "math-literals",
+      "memory": {
+        "allocations": 4174,
+        "deltaKiB": 802.818,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.304,
+        "min": 0.3,
+        "p95": 0.308,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 0.308,
+        "halfMs": 0.156,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-ends",
+      "memory": {
+        "allocations": 53,
+        "deltaKiB": 3.379,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.006,
+        "min": 0.005,
+        "p95": 0.006,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.61,
+        "fullMs": 0.006,
+        "halfMs": 0.004,
+        "halfOutcome": "accepted",
+        "halfUnits": 256
+      },
+      "units": 512
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "escaped-code-ticks",
+      "memory": {
+        "allocations": 24735,
+        "deltaKiB": 3628.909,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.683,
+        "min": 1.665,
+        "p95": 1.739,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 1.655,
+        "halfMs": 0.83,
+        "halfOutcome": "accepted",
+        "halfUnits": 8192
+      },
+      "units": 16384
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "quote-paragraphs",
+      "memory": {
+        "allocations": 204993,
+        "deltaKiB": 20205.846,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 12.117,
+        "min": 11.989,
+        "p95": 12.581,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.08,
+        "fullMs": 12.281,
+        "halfMs": 5.817,
+        "halfOutcome": "accepted",
+        "halfUnits": 20475
+      },
+      "units": 40955
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "setext-headings",
+      "memory": {
+        "allocations": 204979,
+        "deltaKiB": 12774.878,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 12.039,
+        "min": 11.899,
+        "p95": 12.441,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 11.903,
+        "halfMs": 5.849,
+        "halfOutcome": "accepted",
+        "halfUnits": 16380
+      },
+      "units": 32764
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "nested-list-items",
+      "memory": {
+        "allocations": 229620,
+        "deltaKiB": 22736.68,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 15.073,
+        "min": 14.935,
+        "p95": 15.625,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.1,
+        "fullMs": 15.409,
+        "halfMs": 7.164,
+        "halfOutcome": "accepted",
+        "halfUnits": 20480
+      },
+      "units": 40960
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "html-block-opens",
+      "memory": {
+        "allocations": 49329,
+        "deltaKiB": 9064.659,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.539,
+        "min": 4.458,
+        "p95": 4.679,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 4.449,
+        "halfMs": 2.216,
+        "halfOutcome": "accepted",
+        "halfUnits": 20475
+      },
+      "units": 40955
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "media-directive-line",
+      "memory": {
+        "allocations": 35095,
+        "deltaKiB": 13620.718,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.974,
+        "min": 4.776,
+        "p95": 5.118,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 4.728,
+        "halfMs": 2.358,
+        "halfOutcome": "accepted",
+        "halfUnits": 131070
+      },
+      "units": 262140
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "time-label-opens",
+      "memory": {
+        "allocations": 28817,
+        "deltaKiB": 7202.472,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.184,
+        "min": 10.07,
+        "p95": 10.566,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 10.089,
+        "halfMs": 5.104,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262144
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "definition-references",
+      "memory": {
+        "allocations": 719150,
+        "deltaKiB": 46486.38,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 44.379,
+        "min": 42.83,
+        "p95": 45.389,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.05,
+        "fullMs": 44.523,
+        "halfMs": 21.559,
+        "halfOutcome": "accepted",
+        "halfUnits": 130467
+      },
+      "units": 260933
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "footnote-references",
+      "memory": {
+        "allocations": 742920,
+        "deltaKiB": 36518.353,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 43.698,
+        "min": 41.85,
+        "p95": 45.159,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.06,
+        "fullMs": 42.787,
+        "halfMs": 20.57,
+        "halfOutcome": "accepted",
+        "halfUnits": 130653
+      },
+      "units": 261305
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-normalization",
+      "memory": {
+        "allocations": 341,
+        "deltaKiB": 769.779,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.903,
+        "min": 1.856,
+        "p95": 1.951,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 1.857,
+        "halfMs": 0.939,
+        "halfOutcome": "accepted",
+        "halfUnits": 131054
+      },
+      "units": 262110
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-comment-opens",
+      "memory": {
+        "allocations": 68,
+        "deltaKiB": 6210.17,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.7,
+        "min": 2.667,
+        "p95": 2.725,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 2.646,
+        "halfMs": 1.303,
+        "halfOutcome": "accepted",
+        "halfUnits": 32770
+      },
+      "units": 65538
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-instruction-opens",
+      "memory": {
+        "allocations": 67,
+        "deltaKiB": 3138.167,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.474,
+        "min": 2.435,
+        "p95": 2.484,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 2.432,
+        "halfMs": 1.218,
+        "halfOutcome": "accepted",
+        "halfUnits": 32769
+      },
+      "units": 65535
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-comment-tags",
+      "memory": {
+        "allocations": 67,
+        "deltaKiB": 3138.172,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.286,
+        "min": 2.256,
+        "p95": 2.3,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 2.274,
+        "halfMs": 1.121,
+        "halfOutcome": "accepted",
+        "halfUnits": 32770
+      },
+      "units": 65540
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "code-tick-ramp",
+      "memory": {
+        "allocations": 71,
+        "deltaKiB": 370.287,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.745,
+        "min": 2.718,
+        "p95": 2.762,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 2.697,
+        "halfMs": 0.686,
+        "halfOutcome": "accepted",
+        "halfUnits": 31625
+      },
+      "units": 125750
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "http-run",
+      "memory": {
+        "allocations": 67,
+        "deltaKiB": 3202.168,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.14,
+        "min": 2.129,
+        "p95": 2.158,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.114,
+        "halfMs": 1.05,
+        "halfOutcome": "accepted",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "scheme-separator-run",
+      "memory": {
+        "allocations": 67,
+        "deltaKiB": 3170.168,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.366,
+        "min": 2.353,
+        "p95": 2.383,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.332,
+        "halfMs": 1.158,
+        "halfOutcome": "accepted",
+        "halfUnits": 49152
+      },
+      "units": 98304
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "www-run",
+      "memory": {
+        "allocations": 66,
+        "deltaKiB": 321.121,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.165,
+        "min": 2.137,
+        "p95": 2.191,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.121,
+        "halfMs": 1.05,
+        "halfOutcome": "accepted",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "autolink-trail-path",
+      "memory": {
+        "allocations": 64,
+        "deltaKiB": 640.781,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.848,
+        "min": 5.809,
+        "p95": 5.883,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 5.722,
+        "halfMs": 2.874,
+        "halfOutcome": "accepted",
+        "halfUnits": 131012
+      },
+      "units": 262012
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "autolink-trail-domain",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 640.775,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.802,
+        "min": 5.768,
+        "p95": 5.892,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 5.775,
+        "halfMs": 2.87,
+        "halfOutcome": "accepted",
+        "halfUnits": 131006
+      },
+      "units": 262006
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "rich-captions",
+      "memory": {
+        "allocations": 52662,
+        "deltaKiB": 7565.251,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.185,
+        "min": 6.143,
+        "p95": 6.272,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 6.11,
+        "halfMs": 3.011,
+        "halfOutcome": "accepted",
+        "halfUnits": 130692
+      },
+      "units": 261401
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-parens",
+      "memory": {
+        "allocations": 56,
+        "deltaKiB": 769.915,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.782,
+        "min": 1.767,
+        "p95": 1.814,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 1.747,
+        "halfMs": 0.886,
+        "halfOutcome": "accepted",
+        "halfUnits": 131015
+      },
+      "units": 262015
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "entity-cap",
+      "memory": {
+        "allocations": 868616,
+        "deltaKiB": 118546.24,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 90.1,
+        "min": 89.027,
+        "p95": 92.727,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 90.115,
+        "halfMs": 44.87,
+        "halfOutcome": "accepted",
+        "halfUnits": 130726
+      },
+      "units": 261452
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-tags",
+      "memory": {
+        "allocations": 26312,
+        "deltaKiB": 14437.605,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.625,
+        "min": 7.421,
+        "p95": 7.677,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.12,
+        "fullMs": 7.642,
+        "halfMs": 3.513,
+        "halfOutcome": "accepted",
+        "halfUnits": 131000
+      },
+      "units": 262000
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-mentions",
+      "memory": {
+        "allocations": 22894,
+        "deltaKiB": 13756.669,
+        "outcome": "accepted"
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.85,
+        "min": 6.791,
+        "p95": 6.992,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.17,
+        "fullMs": 7.094,
+        "halfMs": 3.147,
+        "halfOutcome": "accepted",
+        "halfUnits": 130985
+      },
+      "units": 261993
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-lines",
+      "memory": {
+        "allocations": 18,
+        "deltaKiB": 768.0,
+        "outcome": "MARKDOWN_TOO_COMPLEX"
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.317,
+        "min": 0.311,
+        "p95": 0.324,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.93,
+        "fullMs": 0.311,
+        "halfMs": 0.163,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-empty-items",
+      "memory": {
+        "allocations": 17,
+        "deltaKiB": 384.0,
+        "outcome": "MARKDOWN_TOO_COMPLEX"
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.217,
+        "min": 0.212,
+        "p95": 0.22,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.9,
+        "fullMs": 0.213,
+        "halfMs": 0.114,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 43690
+      },
+      "units": 87380
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-delimiters",
+      "memory": {
+        "allocations": 61,
+        "deltaKiB": 507.395,
+        "outcome": "MARKDOWN_TOO_COMPLEX"
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.604,
+        "min": 0.591,
+        "p95": 0.612,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.83,
+        "fullMs": 0.587,
+        "halfMs": 0.33,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 60000
+      },
+      "units": 120000
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-label-ends",
+      "memory": {
+        "allocations": 37,
+        "deltaKiB": 3.17,
+        "outcome": "MARKDOWN_TOO_COMPLEX"
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.004,
+        "min": 0.004,
+        "p95": 0.004,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.004,
+        "halfMs": 0.004,
+        "halfOutcome": "accepted",
+        "halfUnits": 256
+      },
+      "units": 514
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-units",
+      "memory": {
+        "allocations": 0,
+        "deltaKiB": 0.0,
+        "outcome": "MARKDOWN_TOO_COMPLEX"
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.209,
+        "min": 0.203,
+        "p95": 0.212,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.206,
+        "halfMs": 0.881,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262146
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-inline-depth",
+      "memory": {
+        "allocations": 92,
+        "deltaKiB": 18.22,
+        "outcome": "MARKDOWN_TOO_COMPLEX"
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.005,
+        "min": 0.005,
+        "p95": 0.006,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.006,
+        "halfMs": 0.006,
+        "halfOutcome": "accepted",
+        "halfUnits": 33
+      },
+      "units": 69
+    }
+  ],
+  "targets": [
+    "x-plain",
+    "mastodon-plain",
+    "linkedin-plain",
+    "facebook-plain",
+    "instagram-plain",
+    "vk-plain",
+    "youtube-plain",
+    "tiktok-plain",
+    "slack-plain",
+    "bluesky-entities",
+    "threads-entities",
+    "telegram-entities",
+    "telegram-html",
+    "telegram-html-rich",
+    "max-html",
+    "discord-markdown",
+    "slack-markdown",
+    "discord-blocks",
+    "slack-blocks",
+    "tiktok-plain-photo",
+    "x-plain-thread",
+    "mastodon-plain-thread",
+    "bluesky-entities-thread",
+    "threads-entities-thread",
+    "telegram-html-thread",
+    "max-html-thread",
+    "discord-markdown-thread",
+    "slack-markdown-thread"
+  ]
+}

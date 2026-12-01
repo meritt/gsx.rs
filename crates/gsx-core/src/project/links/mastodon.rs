@@ -207,11 +207,21 @@ fn growth(domain: &[u16]) -> usize {
 }
 
 pub fn urls(text: &[u16]) -> Vec<Range<usize>> {
-    if !text.contains(&u16::from(b':')) {
-        return vec![];
-    }
-    let mut chains = Chains::new(text, false);
+    let separator = |&unit: &u16| unit < 0x80 && white(unit);
     let mut urls = vec![];
+    let mut from = 0;
+    while let Some(at) = text[from..].windows(3).position(|units| units == [0x3A, 0x2F, 0x2F]) {
+        let colon = from + at;
+        let start = text[from..colon].iter().rposition(separator).map_or(from, |offset| from + offset);
+        let end = text[colon + 3..].iter().position(separator).map_or(text.len(), |offset| colon + 3 + offset);
+        scan(&text[start..(end + 1).min(text.len())], start, &mut urls);
+        from = end;
+    }
+    urls
+}
+
+fn scan(text: &[u16], offset: usize, urls: &mut Vec<Range<usize>>) {
+    let mut chains = Chains::new(text, false);
     let mut from = 0;
     while let Some(found) = next(&mut chains, from) {
         from = found.url.end;
@@ -226,10 +236,9 @@ pub fn urls(text: &[u16]) -> Vec<Range<usize>> {
         let domain = &text[found.domain.clone()];
         let points = char::decode_utf16(text[found.url.start..end].iter().copied()).count();
         if idna(domain) && points.saturating_add(growth(domain)) <= MAX_URL_LENGTH {
-            urls.push(found.url.start..end);
+            urls.push(offset + found.url.start..offset + end);
         }
     }
-    urls
 }
 
 fn points(text: &[u16]) -> Vec<(usize, u32)> {

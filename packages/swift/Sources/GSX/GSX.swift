@@ -30,7 +30,6 @@ public enum GSX {
         return id.withUTF8 { utf8 in gsx_is_media_id(utf8.baseAddress, utf8.count) }
     }
 
-    /// Every target, in the order of the core's table.
     public static var targets: [Target] {
         get throws { try listing.get() }
     }
@@ -61,7 +60,6 @@ public enum GSX {
         }
     }
 
-    /// The canonical `gsx/1` form of the document.
     public static func serialize(_ text: String, media: [Media] = []) throws -> String {
         let json = try serializeJSON(text, media: media)
         let wire = try JSONDecoder().decode(SerializedWire.self, from: Data(json.utf8))
@@ -155,6 +153,7 @@ public enum GSX {
         _ items: [MediaFact]?, _ body: (UnsafePointer<gsx_media_fact>?, Int) throws(InternalError) -> R
     ) throws(InternalError) -> R {
         guard let items else { return try body(nil, 0) }
+        if items.count > gsx_fact_max_items() { return try body(nil, items.count) }
         guard !items.isEmpty else {
             let result: Result<R, InternalError> = withUnsafePointer(to: gsx_media_fact()) { empty in
                 Result { () throws(InternalError) in try body(empty, 0) }

@@ -3,8 +3,10 @@
 pub mod bench;
 pub mod html;
 pub mod markup;
+pub mod timing;
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 
 pub const LONE_SURROGATE: char = '\u{10FFFF}';
 
@@ -238,15 +240,27 @@ pub fn difference(path: &str, expected: &Json, actual: &Json) -> Option<String> 
     }
 }
 
+pub fn corpus_path(file: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/corpus").join(file)
+}
+
 pub fn records(file: &str) -> Vec<Json> {
-    let path = format!("{}/../../testdata/corpus/{file}", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read_to_string(path)
-        .unwrap()
-        .split('\n')
-        .skip(1)
-        .filter(|line| !line.is_empty())
-        .map(Json::parse)
-        .collect()
+    let path = corpus_path(file);
+    let text = std::fs::read_to_string(&path).unwrap();
+    corpus_lines(&path, &text).1.map(Json::parse).collect()
+}
+
+pub fn corpus_lines<'a>(path: &Path, text: &'a str) -> (Json, impl Iterator<Item = &'a str>) {
+    let mut lines = text.lines();
+    let header = Json::parse(lines.next().unwrap());
+    let cases = lines.filter(|line| !line.is_empty());
+    assert_eq!(
+        header.get("cases"),
+        &Json::Number(cases.clone().count() as f64),
+        "{}: header case count",
+        path.display()
+    );
+    (header, cases)
 }
 
 pub fn documents() -> HashMap<String, Document> {

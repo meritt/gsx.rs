@@ -4,9 +4,11 @@ mod time;
 mod tree;
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::fmt;
 
 pub use self::convert::is_media_id;
+pub(crate) use self::tree::DecodedOffsets;
 pub use crate::source::{Limit, Point};
 pub use crate::syntax::Align;
 
@@ -285,6 +287,10 @@ impl Document {
         &self.text
     }
 
+    pub(crate) fn is_normalized(&self) -> bool {
+        self.input.is_none()
+    }
+
     pub fn children(&self) -> &[Node] {
         &self.children
     }
@@ -311,6 +317,161 @@ impl Document {
         match &self.input {
             Some(input) => &input[self.lines.input_byte(start)..self.lines.input_byte(end)],
             None => &self.text[start..end],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OriginKind {
+    Unknown,
+    Text,
+    Literal,
+    Math,
+    InlineCode,
+    Atomic,
+    LinkDestination,
+}
+
+impl OriginKind {
+    pub(crate) fn of(node: &Node) -> Self {
+        match node.kind {
+            Kind::Text { .. } if node.provenance == Provenance::Authored => Self::Text,
+            Kind::Text { .. } => Self::Literal,
+            Kind::Math { .. } => Self::Math,
+            Kind::InlineCode { .. } => Self::InlineCode,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+pub(crate) struct SourceMap<'a> {
+    pub(crate) document: &'a Document,
+    syntax: OnceCell<Option<tree::SourceSyntax>>,
+}
+
+impl<'a> SourceMap<'a> {
+    pub(crate) fn new(document: &'a Document) -> Self {
+        Self { document, syntax: OnceCell::new() }
+    }
+
+    pub(crate) fn offset(&self, source: Range, byte: usize) -> u32 {
+        let lines = &self.document.lines;
+        lines.utf16(lines.byte(source.start) + byte)
+    }
+
+    pub(crate) fn through_line_endings(&self, end: u32) -> u32 {
+        let lines = &self.document.lines;
+        let byte = lines.byte(end);
+        let count = self.document.text.as_bytes()[byte..].iter().take_while(|&&byte| byte == b'\n').count();
+        lines.utf16(byte + count)
+    }
+
+    fn syntax(&self) -> Option<&tree::SourceSyntax> {
+        self.syntax
+            .get_or_init(|| {
+                let events = syntax::tokenize(&self.document.text).ok()?;
+                Some(tree::SourceSyntax::new(&events, self.document.text.as_bytes()))
+            })
+            .as_ref()
+    }
+
+    pub(crate) fn link_destination(&self, source: Range) -> Option<Range> {
+        let lines = &self.document.lines;
+        let range = lines.byte(source.start)..lines.byte(source.end);
+        let raw = &self.document.text[range.clone()];
+        let span = if raw.starts_with('<') && raw.ends_with('>') {
+            range.start + 1..range.end - 1
+        } else {
+            self.syntax()?.link_destination(range)?
+        };
+        Some(Range { start: lines.utf16(span.start), end: lines.utf16(span.end) })
+    }
+
+    fn leaf(&self, source: Range) -> Option<&Node> {
+        let mut nodes = self.document.children();
+        loop {
+            let first = nodes.partition_point(|node| node.range.end <= source.start);
+            let node = nodes.get(first)?;
+            if node.range.start > source.start || node.range.end < source.end {
+                return None;
+            }
+            if node.range == source && node.children.is_empty() {
+                return Some(node);
+            }
+            nodes = &node.children;
+        }
+    }
+
+    pub(crate) fn offsets(&self, source: Range, text: &str, kind: OriginKind, partial: bool) -> Option<DecodedOffsets> {
+        let document = self.document;
+        let byte = |offset| document.lines.byte(offset);
+        let span = byte(source.start)..byte(source.end);
+        let raw = document.text.get(span.clone())?;
+        let math;
+        let value = if partial {
+            match &self.leaf(source)?.kind {
+                Kind::Text { value } | Kind::InlineCode { value } => value,
+                Kind::Math { value } => {
+                    math = format!("${value}$");
+                    &math
+                }
+                _ => return None,
+            }
+        } else {
+            text
+        };
+        if partial && !value.starts_with(text) {
+            return None;
+        }
+        if kind != OriginKind::InlineCode && raw == value {
+            return Some(DecodedOffsets::identity());
+        }
+        if kind == OriginKind::Unknown {
+            return None;
+        }
+        let markers = &document.markers;
+        let first = markers.partition_point(|marker| marker.range.start < source.start);
+        let last = markers.partition_point(|marker| marker.range.start < source.end);
+        let markers = &markers[first..last];
+        let relative = |range: Range| byte(range.start) - span.start..byte(range.end) - span.start;
+        let within = || markers.iter().filter(|marker| marker.range.end <= source.end);
+        match kind {
+            OriginKind::Text | OriginKind::Literal | OriginKind::Math => {
+                let quotes = within().filter(|marker| marker.kind == MarkerKind::BlockQuote);
+                if let Some(offsets) = DecodedOffsets::indented(raw, value, quotes.map(|marker| relative(marker.range)))
+                {
+                    return Some(offsets);
+                }
+                if kind != OriginKind::Math
+                    && let Some(offsets) =
+                        DecodedOffsets::marked(raw, value, within().map(|marker| (relative(marker.range), marker.kind)))
+                {
+                    return Some(offsets);
+                }
+                let syntax = self.syntax()?;
+                match kind {
+                    OriginKind::Text => syntax.mapped_text(&document.text, span, value),
+                    OriginKind::Literal => syntax
+                        .mapped_unprefixed(&document.text, span.clone(), value)
+                        .or_else(|| syntax.mapped_text(&document.text, span, value)),
+                    _ => syntax.mapped_unprefixed(&document.text, span, value),
+                }
+            }
+            OriginKind::InlineCode => {
+                let [open, .., close] = markers else { return None };
+                if open.kind != MarkerKind::CodeText
+                    || close.kind != MarkerKind::CodeText
+                    || open.range.start != source.start
+                    || close.range.end != source.end
+                {
+                    return None;
+                }
+                let inner = byte(open.range.end)..byte(close.range.start);
+                DecodedOffsets::code(&document.text, value, span.start, inner.clone(), &[]).or_else(|| {
+                    DecodedOffsets::code(&document.text, value, span.start, inner, self.syntax()?.prefixes())
+                })
+            }
+            OriginKind::Unknown | OriginKind::Atomic | OriginKind::LinkDestination => None,
         }
     }
 }

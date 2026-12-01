@@ -1,7 +1,8 @@
 mod support;
 
 use gsx_core::document::parse;
-use gsx_core::project::{Class, Facts, Feature, FieldName, Projection, project};
+use gsx_core::measure::Unit;
+use gsx_core::project::{Block, Class, Facts, Feature, FieldName, Options, Projection, project, project_with};
 use gsx_core::targets::target;
 use support::any;
 
@@ -22,6 +23,115 @@ fn discord_reports_the_datetime_label() {
     let projection = run("discord-markdown", "::time[Launch]{datetime=2026-07-30T15:00:00Z}");
     assert_eq!(text(&projection), "<t:1785423600:f>");
     assert_eq!(reasons(&projection), [(Class::Approximated, Feature::Datetime, "datetime_label_omitted")]);
+}
+
+#[test]
+fn discord_fits_prose_after_datetimes_using_the_rendered_lengths() {
+    let full_prose = "agenda ".repeat(520);
+    let fitted_prose = "agenda ".repeat(266);
+    let rendered_dates = "<t:1794139200:f> ".repeat(8);
+    let expected = format!("{rendered_dates}{}…", fitted_prose.trim_end());
+    let exact = format!("{rendered_dates}{fitted_prose}ab");
+    assert_eq!(exact.chars().count(), 2000);
+
+    for label in ["a", "Monday afternoon, the library welcomes new readers for an introductory session"] {
+        let source_dates = format!("::time[{label}]{{unix=1794139200}} ").repeat(8);
+        for (source, expected, truncated) in [
+            (format!("{source_dates}{}", full_prose.trim_end()), &expected, true),
+            (format!("{source_dates}{fitted_prose}ab"), &exact, false),
+        ] {
+            let projection = run("discord-markdown", &source);
+            let measured = projection.measurements.iter().find(|measure| measure.unit == Unit::CodePoints).unwrap();
+            assert_eq!(measured.maximum, Some(2000));
+            assert_eq!(measured.value, expected.chars().count(), "{label}");
+            assert_eq!(text(&projection), expected, "{label}");
+            assert_eq!(projection.changes.iter().any(|change| change.truncated.is_some()), truncated);
+        }
+    }
+}
+
+#[test]
+fn discord_truncates_before_a_datetime_that_does_not_fit() {
+    let source = "::time[First]{unix=1794139200}::time[Second]{unix=1794139201}";
+    let document = parse(source, &[]).unwrap();
+    let projection = project_with(
+        &document,
+        target("discord-markdown").unwrap(),
+        &Facts::default(),
+        &Options { search: None, maximum: Some(17) },
+    );
+    assert_eq!(text(&projection), "<t:1794139200:f>…");
+    assert_eq!(projection.measurements[0].value, 17);
+    assert_eq!(projection.changes.iter().filter(|change| change.reason == "datetime_label_omitted").count(), 1);
+    let change = projection.changes.iter().find(|change| change.truncated.is_some()).unwrap();
+    assert_eq!(
+        change.range,
+        Some(gsx_core::document::Range {
+            start: source.find("::time[Second]").unwrap() as u32,
+            end: source.len() as u32
+        })
+    );
+}
+
+#[test]
+fn discord_keeps_a_link_and_datetime_that_fit_before_the_cut() {
+    for (target, maximum) in [("discord-markdown", 2000), ("discord-blocks", 4000)] {
+        let prefix = "x".repeat(maximum - 58);
+        let link = "https://example.org/visit";
+        let source = format!(
+            "{prefix} <{link}>—::time[Doors open]{{unix=1794139200 format=time}}–::time[Doors close]{{unix=1794142800 format=time}}"
+        );
+        let expected = format!("{prefix} {link}—<t:1794139200:t>–…");
+        let projection = run(target, &source);
+        assert_eq!(projection.measurements[0].value, expected.chars().count(), "{target}");
+        assert_eq!(projection.measurements[0].maximum, Some(maximum));
+        assert_eq!(text(&projection), expected);
+        assert_eq!(
+            reasons(&projection),
+            [
+                (Class::Approximated, Feature::Link, "link_bare_url"),
+                (Class::Approximated, Feature::Datetime, "datetime_label_omitted"),
+                (Class::Approximated, Feature::Text, "text_truncated"),
+            ],
+        );
+        if target == "discord-blocks" {
+            assert_eq!(projection.blocks, [Block::Text(expected)]);
+        }
+    }
+}
+
+#[test]
+fn discord_can_cut_after_a_datetime_before_opening_the_next_paragraph() {
+    let datetime = "::time[Doors open at nine]{datetime=2026-11-07T09:00:00-05:00 format=time}";
+    let timestamp = "<t:1794060000:t>…";
+    for (target, maximum) in [("discord-markdown", 2000), ("discord-blocks", 4000)] {
+        let prefix = "x".repeat(maximum - timestamp.chars().count() - 1);
+        let expected = format!("{prefix} {timestamp}");
+        let introduction = format!("{prefix} {datetime}");
+        for next in ["[Reserve a place](https://example.org/register)", "*Please register in advance*"] {
+            let source = format!("{introduction}\n\n{next}");
+            let projection = run(target, &source);
+            assert_eq!(projection.measurements[0].value, maximum, "{target}: {next}");
+            assert_eq!(projection.measurements[0].maximum, Some(maximum));
+            assert_eq!(text(&projection), expected);
+            assert_eq!(
+                reasons(&projection),
+                [
+                    (Class::Approximated, Feature::Datetime, "datetime_label_omitted"),
+                    (Class::Approximated, Feature::Text, "text_truncated"),
+                ],
+            );
+            let change = projection.changes.last().unwrap();
+            assert!(change.truncated.as_ref().unwrap().exact);
+            assert_eq!(
+                change.range,
+                Some(gsx_core::document::Range { start: introduction.len() as u32, end: source.len() as u32 }),
+            );
+            if target == "discord-blocks" {
+                assert_eq!(projection.blocks, [Block::Text(expected.clone())]);
+            }
+        }
+    }
 }
 
 #[test]

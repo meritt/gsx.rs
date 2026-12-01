@@ -73,6 +73,8 @@ fn weighs_x_like_twitter_text() {
     assert_eq!(x("see https://example.com/a now", &[4..25, 99..100]), 4 + 23 + 4);
     assert_eq!(x("a\u{1F44D}b", &[1..3, 2..3]), 1 + 2 + 1);
     assert_eq!(x("ab", &[1..1, 5..9, 0..2]), 23);
+    let url = format!("https://example.com/{}", "a".repeat(550));
+    assert_eq!(x(&url, std::slice::from_ref(&(0..570))), 23);
 }
 
 #[test]
@@ -87,6 +89,19 @@ fn weighs_mastodon_like_status_length_validator() {
     assert_eq!(mastodon("x\u{301}", &[], &[], 23), 1);
     assert_eq!(mastodon("https://a.io\u{301}", &[0..12, 13..14], &[], 23), 23);
     assert_eq!(measure(Unit::MastodonWeighted, text, &Facts { urls: &url, ..Facts::default() }), kept + 15 + 23);
+}
+
+#[test]
+fn mastodon_public_measurements_saturate_at_u32_max() {
+    let url = "https://example.com/";
+    let span = 0..url.len();
+    let spans = std::slice::from_ref(&span);
+    let over = format!("{url} a");
+    let exact: u32 = mastodon(url, spans, &[], u32::MAX);
+    assert_eq!(exact, u32::MAX);
+    assert_eq!(mastodon(&over, spans, &[], u32::MAX), u32::MAX);
+    assert_eq!(mastodon(url, spans, &[], 0), 0);
+    assert_eq!(mastodon(&over, spans, &[], 0), 2);
 }
 
 #[test]

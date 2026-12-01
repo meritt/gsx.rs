@@ -1,15 +1,12 @@
 mod support;
 
-use std::time::{Duration, Instant};
-
-use gsx_core::document::{Document, Kind, Media, Node, Provenance, parse};
+use gsx_core::document::{Code, Document, Kind, Media, Node, Provenance, parse};
 use gsx_core::serialize::{canonical, serialize};
 use proptest::prelude::*;
-use support::bench::{Bench, typical};
+use support::bench::{BENCH_SCALE_DIVISORS, Bench, typical};
 use support::markup::markup;
-use support::{Json, LONE_SURROGATE};
-
-const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/corpus");
+use support::timing::relative_cost;
+use support::{LONE_SURROGATE, records};
 
 struct Case {
     id: String,
@@ -18,10 +15,8 @@ struct Case {
 }
 
 fn corpus(file: &str) -> Vec<Case> {
-    let text = std::fs::read_to_string(format!("{CORPUS}/{file}")).unwrap();
-    text.lines()
-        .filter(|line| !line.is_empty())
-        .map(Json::parse)
+    records(file)
+        .iter()
         .filter_map(|record| {
             Some(Case {
                 id: record.get("id").str()?.into(),
@@ -94,12 +89,21 @@ fn difference(path: &str, expected: &[Node], actual: &[Node]) -> Option<String> 
 fn round_trip(case: &Case, require_canonical: bool) -> Result<(), String> {
     let media: Vec<Media> = case.media.iter().map(|(id, cover)| Media { id, cover: cover.as_deref() }).collect();
     let Ok(document) = parse(&case.markdown, &media) else { return Ok(()) };
-    if require_canonical && canonical(&document).is_none() {
+    round_trip_document(case, &document, &media, require_canonical)
+}
+
+fn round_trip_document(
+    case: &Case,
+    document: &Document,
+    media: &[Media],
+    require_canonical: bool,
+) -> Result<(), String> {
+    if require_canonical && canonical(document).is_none() {
         return Err(format!("{}: falls back to the source\n  source {:?}", case.id, case.markdown));
     }
-    let serialized = serialize(&document);
+    let serialized = serialize(document);
     let reparsed: Document =
-        parse(&serialized, &media).map_err(|error| format!("{}: reparse failed {error}\n{serialized:?}", case.id))?;
+        parse(&serialized, media).map_err(|error| format!("{}: reparse failed {error}\n{serialized:?}", case.id))?;
     if let Some(difference) = difference("", document.children(), reparsed.children()) {
         return Err(format!("{}: {difference}\n  source {:?}\n  serialized {serialized:?}", case.id, case.markdown));
     }
@@ -139,46 +143,64 @@ proptest! {
     }
 }
 
-fn seconds_per_byte(document: &Document, bytes: usize) -> f64 {
-    let mut best = f64::MAX;
-    for _ in 0..3 {
-        let start = Instant::now();
-        let mut runs = 0_u32;
-        while runs == 0 || start.elapsed() < Duration::from_millis(5) {
-            let _ = serialize(document);
-            runs += 1;
+#[test]
+fn serializes_bench_cases_at_both_scales() {
+    let bench = Bench::load();
+    for case in bench.cases.iter().filter(|case| case.group != "reject") {
+        for divisor in BENCH_SCALE_DIVISORS {
+            let case =
+                Case { id: format!("{} / {divisor}", case.id), markdown: bench.markdown(case, divisor), media: vec![] };
+            let document = parse(&case.markdown, &[]).unwrap_or_else(|error| panic!("{}: {error}", case.id));
+            round_trip_document(&case, &document, &[], false).unwrap();
         }
-        best = best.min(start.elapsed().as_secs_f64() / f64::from(runs) / bytes as f64);
     }
-    best
 }
 
 #[test]
-fn serializes_bench_cases_in_linear_time() {
+#[ignore = "run cargo test-scaling"]
+fn timing_serializes_bench_cases() {
     let bench = Bench::load();
     let mut failures = vec![];
     for case in bench.cases.iter().filter(|case| case.group != "reject") {
-        let cost = |divisor: usize| {
-            let markdown = bench.markdown(case, divisor);
-            parse(&markdown, &[]).ok().map(|document| seconds_per_byte(&document, markdown.len()))
-        };
-        if let (Some(small), Some(large)) = (cost(32), cost(8)) {
-            let growth = large / small;
-            if growth > 2.5 {
-                failures.push(format!("{} costs {growth:.1} times more per byte at four times the size", case.id));
-            }
+        let inputs = BENCH_SCALE_DIVISORS.map(|divisor| bench.markdown(case, divisor));
+        let documents = inputs.each_ref().map(|markdown| {
+            parse(markdown, &[]).unwrap_or_else(|error| panic!("{} ({} input bytes): {error}", case.id, markdown.len()))
+        });
+        let growth = relative_cost(inputs.each_ref().map(String::len), |side| serialize(&documents[side]));
+        println!("serialize {} {growth:.3}x per byte", case.id);
+        if growth > 2.5 {
+            failures.push(format!(
+                "{} costs {growth:.1} times more per byte from {} to {} input bytes",
+                case.id,
+                inputs[0].len(),
+                inputs[1].len()
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+const LONG_DOT_RUNS: [usize; 2] = [21_000, 84_000];
+
+fn long_dot_run(count: usize) -> String {
+    "a. ".repeat(count)
+}
+
 #[test]
-fn escapes_dots_on_a_long_line_in_linear_time() {
-    let cost = |count: usize| {
-        let markdown = "a. ".repeat(count);
-        seconds_per_byte(&parse(&markdown, &[]).unwrap(), markdown.len())
-    };
-    let growth = cost(84_000) / cost(21_000);
+fn preserves_dots_on_long_lines() {
+    for count in LONG_DOT_RUNS {
+        let markdown = long_dot_run(count);
+        let serialized = canonically(&markdown);
+        assert_eq!(serialized.matches('.').count(), count);
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_escapes_dots_on_a_long_line() {
+    let inputs = LONG_DOT_RUNS.map(long_dot_run);
+    let documents = inputs.each_ref().map(|markdown| parse(markdown, &[]).unwrap());
+    let growth = relative_cost(inputs.each_ref().map(String::len), |side| serialize(&documents[side]));
     assert!(growth < 2.0, "costs {growth:.1} times more per byte at four times the size");
 }
 
@@ -235,4 +257,24 @@ fn falls_back_to_the_normalized_source() {
     let document = parse("+ &\r\n\r\n$__-->\r\n\\!}", &[]).unwrap();
     assert_eq!(canonical(&document), None);
     assert_eq!(serialize(&document), "+ &\n\n$__-->\n\\!}");
+}
+
+#[test]
+fn fallback_is_idempotent_with_bom_and_media_diagnostics() {
+    let expected = "\u{feff}+ &\n\n$__-->\n\\!}\n\n::media{id=\"a\"}";
+    let crlf = expected.replace('\n', "\r\n");
+    let media = [Media { id: "b", cover: Some("a") }];
+    for input in [crlf.as_str(), expected] {
+        let document = parse(input, &media).unwrap();
+        assert_eq!(canonical(&document), None);
+        assert_eq!(serialize(&document), expected);
+        let diagnostics = document.diagnostics();
+        assert_eq!(
+            diagnostics.iter().map(|diagnostic| diagnostic.code).collect::<Vec<_>>(),
+            [Code::MediaReferenceUnknown, Code::MediaReferenceCover,]
+        );
+        for diagnostic in diagnostics {
+            assert_eq!(document.source(diagnostic.range), "::media{id=\"a\"}");
+        }
+    }
 }

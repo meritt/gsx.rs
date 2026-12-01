@@ -1,10 +1,10 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
-use crate::document::{Layout, MEDIA_GROUP_MAX, MEDIA_GROUP_MIN, Node, TimeFormat};
+use crate::document::{Layout, MEDIA_GROUP_MAX, MEDIA_GROUP_MIN, Node, Range, TimeFormat};
 
 use super::Context;
-use super::change::{Class, Feature, FieldName};
+use super::change::{Change, Class, Feature, FieldName};
 use super::facts::{Facts, Format, MediaFact};
 use crate::measure::{self, Fact, Maximum, MediaKind, Placement, Unit};
 
@@ -804,6 +804,17 @@ impl Target {
             .iter()
             .find(|rule| rule.feature == feature)
             .unwrap_or_else(|| panic!("{} declares no rule for {}", self.name, feature.name()))
+    }
+
+    pub(crate) fn change(
+        &self,
+        feature: Feature,
+        when: Option<When>,
+        field: FieldName,
+        range: Option<Range>,
+    ) -> Change {
+        let (class, reason) = self.rule(feature).outcome(when);
+        Change { class, feature, reason, field, range, truncated: None, slot: None }
     }
 
     pub fn handles(&self, feature: Feature) -> bool {

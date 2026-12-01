@@ -1,8 +1,11 @@
+mod support;
+
 use std::collections::HashSet;
 
 use gsx_core::document::Media;
 use gsx_core::wire;
 use serde_json::{Value, json};
+use support::{corpus_lines, corpus_path};
 
 const SEEDS: &[&str] = &[
     "Some **bold**, *emphasis* and ***both*** here",
@@ -28,18 +31,10 @@ const SEEDS: &[&str] = &[
     "<b>html</b> and <!-- comment --> inline\n\n<div>\nblock\n</div>\n",
 ];
 
-fn corpus(file: &str) -> String {
-    format!("{}/../../testdata/corpus/{file}", env!("CARGO_MANIFEST_DIR"))
-}
-
 fn read(file: &str) -> Vec<Value> {
-    std::fs::read_to_string(corpus(file))
-        .unwrap()
-        .lines()
-        .skip(1)
-        .filter(|line| !line.is_empty())
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect()
+    let path = corpus_path(file);
+    let text = std::fs::read_to_string(&path).unwrap();
+    corpus_lines(&path, &text).1.map(|line| serde_json::from_str(line).unwrap()).collect()
 }
 
 fn media(case: &Value) -> Vec<Media<'_>> {
@@ -187,7 +182,7 @@ fn write(file: &str, area: &str, sources: &str, cases: &[Value]) {
         text.push_str(&case.to_string());
         text.push('\n');
     }
-    std::fs::write(corpus(file), text).unwrap();
+    std::fs::write(corpus_path(file), text).unwrap();
 }
 
 fn markers(case: &Value) -> &Value {

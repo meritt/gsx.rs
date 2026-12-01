@@ -25,14 +25,29 @@ pub(super) const fn terminal(char: char) -> bool {
     matches!(char, '.' | '!' | '?' | '…')
 }
 
-pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>) -> Option<Thread> {
-    let limits = part_limits(request, full, suffix);
+pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>, reserve_url: bool) -> Option<Thread> {
+    let limits = part_limits(request, full, reserve_url);
+    let first_limits = (reserve_url && suffix.is_none()).then(|| {
+        let mut limits = limits.clone();
+        if let Some(links) = limits.iter_mut().find(|limit| limit.unit == Unit::Links) {
+            links.maximum = links.maximum.map(|maximum| maximum.saturating_sub(1));
+        }
+        limits
+    });
+    let limits_for = |first| first_limits.as_deref().filter(|_| first).unwrap_or(&limits);
     let decorate = |rendered: Rendered, first: bool| {
         if first { appended(request.target, rendered, suffix) } else { rendered }
     };
-    let probe = |span: Span<usize>, first: bool| match suffix.filter(|_| first) {
-        Some(_) => request.admits(&limits, &decorate(Rendered::text(full.text[span].to_owned()), true)),
-        None => request.admits_text(&limits, &full.text[span]),
+    let probe = |span: Span<usize>, first: bool| {
+        let fragment = full.fragment(span);
+        let limits = limits_for(first);
+        if first && suffix.is_some() {
+            let mut rendered = Rendered::text(fragment.text.to_owned());
+            rendered.links.extend(fragment.explicit());
+            request.admits(limits, &decorate(rendered, true))
+        } else {
+            request.admits_text(limits, fragment)
+        }
     };
     let length = full.text.len();
     if probe(0..length, true) {
@@ -82,7 +97,7 @@ pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>) ->
             previous => {
                 let width = previous.map_or(near.min(FIRST_WINDOW), |window| 2 * (window.far - window.start));
                 let width = width.max(span.end - span.start).min(near);
-                Window::new(request, &limits, (&full.text, &classes[2]), span.start, (width, near))
+                Window::new(request, limits_for(first), (full, &classes[2]), span.start, (width, near))
             }
         };
         let admitted = window.admitted(span.end);
@@ -154,8 +169,10 @@ pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>) ->
             parts.push(Fitted { measurements: request.measurements(&limits, &values), rendered });
             continue;
         }
-        let (fitted, change) = request
-            .fit_part(&|| Outline::of_rendered(&sliced.text), &|cut| decorate(shortened(&sliced, cut), first))?;
+        let styled_suffix = request.target.form.entities().is_some_and(|form| form.styled_suffix);
+        let (fitted, change) = request.fit_part(&|| Outline::of_rendered(&sliced.text), &|cut| {
+            decorate(shortened(&sliced, cut, styled_suffix), first)
+        })?;
         if let Some(change) = change {
             let units = change.range.map_or(0, |range| range.start as usize);
             truncated.push((index, span.start + offset(&sliced.text, units), change));
@@ -165,11 +182,11 @@ pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>) ->
     Some(Thread { parts, spans, boundaries, truncated })
 }
 
-fn part_limits(request: &Request, full: &Rendered, suffix: Option<&str>) -> Vec<Bound> {
+fn part_limits(request: &Request, full: &Rendered, reserve_url: bool) -> Vec<Bound> {
     let mut limits = request.limits();
     for limit in &mut limits {
         limit.binding |= limit.unit == Unit::Links
-            && limit.maximum.is_some_and(|maximum| suffix.is_some() || request.measure(Unit::Links, full) > maximum);
+            && limit.maximum.is_some_and(|maximum| reserve_url || request.measure(Unit::Links, full) > maximum as u64);
     }
     limits
 }
@@ -188,16 +205,16 @@ impl Window {
     fn new(
         request: &Request,
         limits: &[Bound],
-        (text, words): (&str, &[(usize, usize)]),
+        (full, words): (&Rendered, &[(usize, usize)]),
         start: usize,
         (width, near): (usize, usize),
     ) -> Self {
-        let far = text.floor_char_boundary(start.saturating_add(width));
+        let far = full.text.floor_char_boundary(start.saturating_add(width));
         let from = words.partition_point(|&(end, _)| end <= start);
         let upto = words.partition_point(|&(end, _)| end < far);
         let mut ends: Vec<usize> = words[from..upto].iter().map(|&(end, _)| end - start).collect();
         ends.push(far - start);
-        let admitted = request.admitted(limits, &text[start..far], &ends);
+        let admitted = request.admitted(limits, full.fragment(start..far), &ends);
         Window { start, far, complete: width >= near, ends, admitted }
     }
 
@@ -227,7 +244,7 @@ fn offset(text: &str, units: usize) -> usize {
         .map_or(text.len(), |(at, _)| at)
 }
 
-fn shortened(sliced: &Rendered, cut: Option<&Cut>) -> Rendered {
+fn shortened(sliced: &Rendered, cut: Option<&Cut>, styled_suffix: bool) -> Rendered {
     let Some(cut) = cut else { return sliced.clone() };
     let (kept, end) = (cut.kept, cut.replacement.len());
     let links = sliced.links.iter().filter(|link| link.end <= kept).cloned().collect();
@@ -235,9 +252,14 @@ fn shortened(sliced: &Rendered, cut: Option<&Cut>) -> Rendered {
         .styled
         .iter()
         .filter(|styled| styled.span.start <= kept)
-        .map(|styled| {
-            let span = styled.span.start..if styled.span.end > kept { end } else { styled.span.end };
-            Styled { span, ..styled.clone() }
+        .filter_map(|styled| {
+            let start = styled.span.start;
+            let end = if styled_suffix && styled.span.end > kept { end } else { styled.span.end.min(kept) };
+            (start < end).then(|| Styled {
+                span: start..end,
+                fragment: styled.fragment || end < styled.span.end,
+                ..styled.clone()
+            })
         })
         .collect();
     Rendered { links, styled, ..Rendered::text(cut.replacement.clone()) }
@@ -301,13 +323,8 @@ impl<'a> Slicer<'a> {
     fn part(&mut self, span: Span<usize>) -> Rendered {
         let full = self.full;
         let shift = |offset: usize| offset - span.start;
-        let from = full.links.partition_point(|link| link.start < span.start);
-        let links = full.links[from..]
-            .iter()
-            .take_while(|link| link.start < span.end)
-            .filter(|link| link.end <= span.end)
-            .map(|link| shift(link.start)..shift(link.end))
-            .collect();
+        let fragment = full.fragment(span.clone());
+        let links = fragment.explicit().collect();
         while let Some(&index) = self.order.get(self.next).filter(|&&index| full.styled[index].span.start < span.end) {
             self.active.push(index);
             self.next += 1;
@@ -320,10 +337,14 @@ impl<'a> Slicer<'a> {
             .filter_map(|&index| {
                 let styled = &full.styled[index];
                 let (start, end) = (styled.span.start.max(span.start), styled.span.end.min(span.end));
-                (start < end).then(|| Styled { span: shift(start)..shift(end), ..styled.clone() })
+                (start < end).then(|| Styled {
+                    span: shift(start)..shift(end),
+                    fragment: styled.fragment || start > styled.span.start || end < styled.span.end,
+                    ..styled.clone()
+                })
             })
             .collect();
-        Rendered { links, styled, ..Rendered::text(full.text[span].to_owned()) }
+        Rendered { links, styled, ..Rendered::text(fragment.text.to_owned()) }
     }
 }
 
@@ -466,16 +487,18 @@ mod tests {
             {
                 let spec = target.fields(facts).find(|spec| spec.source == Source::Body).expect("body field");
                 let request = Request { target, spec, facts, options, spent: [0; 2] };
-                let limits = part_limits(&request, &Rendered::text(String::new()), Some(""));
-                let units: Vec<_> = limits.iter().filter(|limit| limit.binding).map(|limit| limit.unit).collect();
-                assert!(!units.is_empty(), "{}", target.name);
+                let limits = part_limits(&request, &Rendered::text(String::new()), true);
+                assert!(limits.iter().any(|limit| limit.binding), "{}", target.name);
                 let plain = "alpha beta\u{a0}gamma\n\ndelta 👍\u{1F3FD} 中文 end";
                 for text in std::iter::once(plain.to_owned()).chain((0..60).map(|_| generated(&mut seed))) {
+                    let rendered = Rendered::text(text);
+                    let text = &rendered.text;
                     let ends: Vec<usize> = (0..=text.len()).filter(|&end| text.is_char_boundary(end)).collect();
-                    for &unit in &units {
-                        let prefixes = request.prefixes(unit, &text, &ends);
+                    for &limit in limits.iter().filter(|limit| limit.binding) {
+                        let unit = limit.unit;
+                        let prefixes = request.prefixes(limit, rendered.content(), &ends);
                         for (&end, value) in ends.iter().zip(&prefixes) {
-                            let expected = request.measure_text(unit, &text[..end]);
+                            let expected = request.measure_text(unit, rendered.fragment(0..end), None);
                             assert!(
                                 value.is_none_or(|value| value == expected),
                                 "{} {unit:?} {text:?} {end}",
@@ -485,8 +508,8 @@ mod tests {
                             assert!(text != plain || !cut || value.is_some(), "{} {unit:?} {end}", target.name);
                         }
                     }
-                    for (&end, admitted) in ends.iter().zip(request.admitted(&limits, &text, &ends)) {
-                        let expected = request.admits_text(&limits, &text[..end]);
+                    for (&end, admitted) in ends.iter().zip(request.admitted(&limits, rendered.content(), &ends)) {
+                        let expected = request.admits_text(&limits, rendered.fragment(0..end));
                         assert!(admitted.is_none_or(|admitted| admitted == expected), "{} {text:?} {end}", target.name);
                     }
                 }

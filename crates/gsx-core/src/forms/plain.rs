@@ -1,7 +1,7 @@
 use super::{closing_bidi, label, language, math_block, media, spelled, underlined, wrapper};
 use crate::document::{Kind, Node};
 use crate::project::links::{self, bluesky::visible};
-use crate::project::{CELL, Class, Context, Feature, QUOTE, RULE, Renderer, Style, When, date_refusal, href, marker};
+use crate::project::{CELL, Class, Context, Feature, QUOTE, Renderer, Style, When, date_refusal, href, marker};
 
 pub const RENDERER: Renderer = Renderer { blocks, inline };
 
@@ -37,8 +37,7 @@ fn block(context: &mut Context, node: &Node) {
         }
         Kind::ThematicBreak => {
             context.report(Feature::ThematicBreak, node.range);
-            context.writer().source(node.range);
-            context.writer().push(RULE);
+            context.thematic_break(node.range);
         }
         Kind::Code { lang, meta, value } => {
             if math_block(lang.as_deref()) {
@@ -182,31 +181,29 @@ pub fn inline(context: &mut Context, nodes: &[Node]) {
                     continue;
                 }
                 let admitted = context.admit(&href);
-                if !admitted && !bare {
-                    context.report_when(Feature::Link, Some(node.range), Some(When::Count));
-                    if title.is_some() {
-                        context.report(Feature::LinkTitle, node.range);
-                    }
-                    context.within_link(|context| inline(context, &node.children));
-                    continue;
-                }
-                context.report_when(Feature::Link, Some(node.range), bare.then_some(When::LabelIsHref));
+                let when = if admitted { bare.then_some(When::LabelIsHref) } else { Some(When::Count) };
+                context.report_when(Feature::Link, Some(node.range), when);
                 if title.is_some() {
                     context.report(Feature::LinkTitle, node.range);
                 }
+                if !admitted {
+                    context.within_link(|context| inline(context, &node.children));
+                    continue;
+                }
                 if bare {
-                    context.writer().source(node.range);
-                    context.writer().link(&href);
+                    context.bare_link(&href, node.range);
                     continue;
                 }
                 let mark = context.writer().mark();
                 context.within_link(|context| inline(context, &node.children));
                 let closing = closing_bidi(context.writer().since(mark));
+                let destination = context.writer().mark();
                 context.writer().source(node.range);
                 context.writer().push(&closing);
                 context.writer().push(" (");
                 context.writer().link(&href);
                 context.writer().push(")");
+                context.link_suffix_origin(destination, node.range);
                 context.group(mark);
             }
             Kind::Datetime { unix, format, .. } => {

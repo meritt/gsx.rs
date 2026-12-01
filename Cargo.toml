@@ -4,9 +4,9 @@ members = ["crates/*", "xtask"]
 exclude = ["spike"]
 
 [workspace.package]
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.100.0"
 license = "MIT"
 authors = ["Alexey Simonenko <alexey@simonenko.dev>"]
 repository = "https://github.com/meritt/gsx.rs"
@@ -14,7 +14,7 @@ publish = false
 
 [workspace.dependencies]
 gsx-core = { path = "crates/gsx-core" }
-url = "2.5.8"
+url = "2.5.9"
 icu_normalizer = { version = "~2.2.0", default-features = false, features = ["compiled_data"] }
 icu_properties = { version = "~2.2.0", default-features = false, features = ["compiled_data"] }
 wasm-bindgen = "=0.2.130"
@@ -63,3 +63,9 @@ opt-level = "s"
 
 [profile.wasm.package."*"]
 opt-level = "z"
+
+[profile.dev.package.gsx-core]
+opt-level = 1
+
+[profile.dev.package.xtask]
+opt-level = 1

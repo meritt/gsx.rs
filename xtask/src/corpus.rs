@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::fs;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
 
 use gsx_core::document::{MEDIA_GROUP_MAX, MEDIA_GROUP_MIN, MEDIA_ID_MAX_BYTES, MEDIA_ID_PATTERN, Media, is_media_id};
 use gsx_core::project::{
@@ -34,13 +35,19 @@ pub fn load(files: &[impl AsRef<Path>]) -> Result<Vec<Case>> {
     let mut cases = Vec::new();
     for file in files {
         let file = file.as_ref();
-        let text = read(file)?;
-        for (number, _, value) in records(file, &text)? {
-            let place = format!("{}:{number}", file.display());
+        let (header, rows) = corpus_rows(file)?;
+        let declared = parse_record(&header, &format!("{}:1", file.display()))?.get("cases").number();
+        let mut count = 0;
+        for row in rows {
+            let (number, line) = row?;
+            count += 1;
+            let location = format!("{}:{number}", file.display());
+            let value = parse_input(&line, &location)?;
             if let Some(case) = media_case(&value) {
                 cases.push(case);
                 continue;
             }
+            let place = value.get("source").string().unwrap_or(location);
             let target = match value.get("target").string() {
                 Some(name) => Some(target(&name).ok_or_else(|| format!("{place}: no target {name}"))?),
                 None => None,
@@ -49,12 +56,15 @@ pub fn load(files: &[impl AsRef<Path>]) -> Result<Vec<Case>> {
                 Some(_) => &[Operation::Project],
                 None => &[Operation::Parse, Operation::Serialize],
             };
-            let id = value.get("id").string().unwrap_or_default();
+            let id = format!("{place} ({})", value.get("id").string().unwrap_or_default());
             let well_formed = value.get("markdown").units().is_some_and(|units| String::from_utf16(units).is_ok());
             for &operation in operations {
                 let expected = outcome(&value, value.get("facts"), target, operation, &place)?;
                 cases.push(Case { id: id.clone(), expected, well_formed, operation });
             }
+        }
+        if declared.map(|value| value as usize) != Some(count) {
+            return Err(format!("{}: header cases {declared:?}, found {count} records", file.display()));
         }
     }
     Ok(cases)
@@ -115,7 +125,7 @@ pub fn media(out: &Path) -> Result {
     for (index, id) in samples.iter().enumerate() {
         lines.push(format!("{{\"id\":\"media-id-{index}\",\"mediaId\":{}}}", json_text(id)));
     }
-    write_lines(out, &lines)
+    write_lines(out, lines)
 }
 
 pub fn sizes(out: &Path) -> Result {
@@ -145,7 +155,7 @@ pub fn sizes(out: &Path) -> Result {
              \"facts\":{{\"items\":[{{\"id\":\"not an id\",\"format\":\"image\",\"spoiler\":false,\"inline\":true}}]}}}}"
         ));
     }
-    write_lines(out, &lines)
+    write_lines(out, lines)
 }
 
 pub fn ceilings(out: &Path) -> Result {
@@ -189,7 +199,7 @@ pub fn ceilings(out: &Path) -> Result {
             ));
         }
     }
-    write_lines(out, &lines)
+    write_lines(out, lines)
 }
 
 pub fn limits(out: &Path) -> Result {
@@ -223,71 +233,89 @@ pub fn limits(out: &Path) -> Result {
             }
         }
     }
-    write_lines(out, &lines)
+    write_lines(out, lines)
 }
 
 pub fn regenerate(dir: &Path) -> Result {
     let mut inputs = HashMap::new();
     for name in ["document.jsonl", "diagnostics.jsonl"] {
         let file = dir.join(name);
-        let text = read(&file)?;
-        let mut lines = vec![text.lines().next().unwrap_or_default().to_owned()];
-        for (number, line, value) in records(&file, &text)? {
+        let (header, rows) = corpus_rows(&file)?;
+        let mut lines = vec![header];
+        for row in rows {
+            let (number, line) = row?;
             let place = format!("{}:{number}", file.display());
-            lines.push(with_expected(line, &outcome(&value, &NULL, None, Operation::Parse, &place)?));
+            let value = parse_input(&line, &place)?;
+            lines.push(with_expected(&line, &outcome(&value, &NULL, None, Operation::Parse, &place)?));
             inputs.insert(value.get("id").string().unwrap_or_default(), value);
         }
-        write_lines(&file, &lines)?;
+        write_lines(&file, lines)?;
     }
-    let targets = dir.join("targets");
-    let mut files = fs::read_dir(&targets)
-        .and_then(|entries| entries.map(|entry| entry.map(|entry| entry.path())).collect::<std::io::Result<Vec<_>>>())
-        .map_err(at(targets.display()))?;
-    files.sort();
-    for file in files {
-        let text = read(&file)?;
-        let first = text.lines().next().unwrap_or_default();
-        let header = Parser { bytes: first.as_bytes(), at: 0 }
-            .value()
-            .ok_or_else(|| format!("{}: no header", file.display()))?;
+    for file in target_files(&dir.join("targets"))? {
+        let (first, rows) = corpus_rows(&file)?;
+        let header = parse_record(&first, &format!("{}:1", file.display()))?;
         let name = header.get("target").string().unwrap_or_default();
         let target = target(&name).ok_or_else(|| format!("{}: no target {name}", file.display()))?;
-        let mut lines = vec![first.to_owned()];
-        for (number, line, record) in records(&file, &text)? {
+        let mut lines = vec![first];
+        for row in rows {
+            let (number, line) = row?;
             let place = format!("{}:{number}", file.display());
-            let id = record.get("id").string().unwrap_or_default();
-            let input = match record.get("markdown") {
-                Json::String(_) => &record,
-                _ => inputs.get(&id).ok_or_else(|| format!("{place}: no input {id}"))?,
-            };
+            let record = parse_input(&line, &place)?;
+            let input = target_input(&inputs, &record, &place)?;
             let facts = match record.get("facts") {
                 Json::Null => header.get("facts"),
                 facts => facts,
             };
-            lines.push(with_expected(line, &outcome(input, facts, Some(target), Operation::Project, &place)?));
+            lines.push(with_expected(&line, &outcome(input, facts, Some(target), Operation::Project, &place)?));
         }
-        write_lines(&file, &lines)?;
+        write_lines(&file, lines)?;
     }
     Ok(())
 }
 
 fn with_expected(line: &str, expected: &str) -> String {
-    let input = line.find(",\"expected\":").map_or_else(|| line.strip_suffix('}').unwrap_or(line), |end| &line[..end]);
+    let input = case_input(line);
     format!("{input},\"expected\":{expected}}}")
 }
 
-fn records<'a>(file: &Path, text: &'a str) -> Result<Vec<(usize, &'a str, Json)>> {
-    text.lines()
-        .enumerate()
-        .skip(1)
-        .filter(|(_, line)| !line.is_empty())
-        .map(|(index, line)| {
-            let value = Parser { bytes: line.as_bytes(), at: 0 }
-                .value()
-                .ok_or_else(|| format!("{}:{}: not JSON", file.display(), index + 1))?;
-            Ok((index + 1, line, value))
-        })
-        .collect()
+fn case_input(line: &str) -> &str {
+    line.find(",\"expected\":").map_or_else(|| line.strip_suffix('}').unwrap_or(line), |end| &line[..end])
+}
+
+fn parse_input(line: &str, place: &str) -> Result<Json> {
+    let input = format!("{}}}", case_input(line));
+    parse_record(&input, place)
+}
+
+fn parse_record(line: &str, place: &str) -> Result<Json> {
+    Parser { bytes: line.as_bytes(), at: 0 }.value().ok_or_else(|| format!("{place}: not JSON"))
+}
+
+fn corpus_rows(file: &Path) -> Result<(String, impl Iterator<Item = Result<(usize, String)>> + '_)> {
+    let reader = BufReader::new(File::open(file).map_err(at(file.display()))?);
+    let mut rows = reader.lines().enumerate().filter_map(move |(index, line)| match line {
+        Ok(line) if line.is_empty() => None,
+        Ok(line) => Some(Ok((index + 1, line))),
+        Err(error) => Some(Err(format!("{}:{}: {error}", file.display(), index + 1))),
+    });
+    let (_, header) = rows.next().ok_or_else(|| format!("{}: no header", file.display()))??;
+    Ok((header, rows))
+}
+
+fn target_input<'a>(inputs: &'a HashMap<String, Json>, record: &'a Json, place: &str) -> Result<&'a Json> {
+    if matches!(record.get("markdown"), Json::String(_)) {
+        return Ok(record);
+    }
+    let id = record.get("id").string().unwrap_or_default();
+    inputs.get(&id).ok_or_else(|| format!("{place}: no input {id}"))
+}
+
+fn target_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = fs::read_dir(dir)
+        .and_then(|entries| entries.map(|entry| entry.map(|entry| entry.path())).collect::<std::io::Result<Vec<_>>>())
+        .map_err(at(dir.display()))?;
+    files.sort();
+    Ok(files)
 }
 
 fn outcome(
@@ -396,58 +424,66 @@ const FACTS: [&str; 2] = [
 const PLACEMENTS: [&str; 3] = ["post", "reel", "story"];
 
 pub fn projection(inputs: &[impl AsRef<Path>], selection: &Path, out: &Path) -> Result {
-    let mut sources = std::collections::HashMap::new();
+    let mut sources = HashMap::new();
     let mut with_media = Vec::new();
-    let files = inputs.iter().map(|file| (file.as_ref(), false)).chain([(selection, true)]);
-    for (file, own) in files {
-        let text = read(file)?;
-        for line in text.lines().skip(1).filter(|line| !line.is_empty()) {
-            let value = Parser { bytes: line.as_bytes(), at: 0 }
-                .value()
-                .ok_or_else(|| format!("{}: not JSON", file.display()))?;
-            if own && !matches!(value.get("markdown"), Json::String(_)) {
-                continue;
-            }
-            let media: Vec<String> = value
-                .get("media")
-                .items()
-                .iter()
-                .map(|item| match item.get("cover").units() {
-                    Some(cover) => format!(
-                        "{{\"id\":{},\"cover\":{}}}",
-                        json(item.get("id").units().unwrap_or_default()),
-                        json(cover)
-                    ),
-                    None => format!("{{\"id\":{}}}", json(item.get("id").units().unwrap_or_default())),
-                })
-                .collect();
-            let input = format!(
-                "\"markdown\":{},\"media\":[{}]",
-                json(value.get("markdown").units().unwrap_or_default()),
-                media.join(",")
-            );
-            let ids: Vec<&[u16]> =
-                value.get("media").items().iter().map(|item| item.get("id").units().unwrap_or_default()).collect();
+    for file in inputs.iter().map(AsRef::as_ref) {
+        for row in corpus_rows(file)?.1 {
+            let (number, line) = row?;
+            let value = parse_input(&line, &format!("{}:{number}", file.display()))?;
             let id = value.get("id").string().unwrap_or_default();
-            if !ids.is_empty() {
+            if !value.get("media").items().is_empty() {
                 with_media.push(id.clone());
             }
-            sources.insert(id, (input, items(&ids)));
+            sources.insert(id, value);
         }
     }
-    let text = read(selection)?;
     let mut ids = Vec::new();
-    for line in text.lines().skip(1).filter(|line| !line.is_empty()) {
-        let id = Parser { bytes: line.as_bytes(), at: 0 }.value().and_then(|value| value.get("id").string());
-        ids.push(id.ok_or_else(|| format!("{}: a case without an id", selection.display()))?);
+    let mut inline = HashMap::new();
+    let mut explicit = Vec::new();
+    let targets = selection.parent().ok_or("the projection selection has no directory")?;
+    for file in target_files(targets)? {
+        let path = file.strip_prefix(crate::root()).unwrap_or(&file).display();
+        let (header, rows) = corpus_rows(&file)?;
+        let name = parse_record(&header, &format!("{path}:1"))?
+            .get("target")
+            .string()
+            .ok_or_else(|| format!("{path}: no target"))?;
+        let name = json_text(&name);
+        for row in rows {
+            let (number, line) = row?;
+            let place = format!("{path}:{number}");
+            let mut record = parse_input(&line, &place)?;
+            let id = record.get("id").string().ok_or_else(|| format!("{place}: a case without an id"))?;
+            if matches!(record.get("facts"), Json::Object(_)) {
+                let input = input_fields(target_input(&sources, &record, &place)?);
+                let facts = replay_facts(&mut record);
+                explicit.push(format!(
+                    "{{\"id\":{},\"source\":{},{input},\"target\":{name},\"facts\":{facts}}}",
+                    json_text(&id),
+                    json_text(&place),
+                ));
+            }
+            if file == selection {
+                ids.push(id.clone());
+                if matches!(record.get("markdown"), Json::String(_)) {
+                    inline.insert(id, record);
+                }
+            }
+        }
     }
     ids.extend(with_media.into_iter().filter(|id| !ids.contains(id)).collect::<Vec<_>>());
+    let matrix = ids
+        .iter()
+        .map(|id| {
+            let value = inline.get(id).or_else(|| sources.get(id)).ok_or_else(|| format!("no input for {id}"))?;
+            let ids: Vec<_> = value.get("media").items().iter().filter_map(|item| item.get("id").units()).collect();
+            Ok((json_text(id), input_fields(value), items(&ids)))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut lines = vec!["{\"corpus\":\"gsx-projection\"}".to_owned()];
     for target in TARGETS {
         for facts in FACTS {
-            for (index, id) in ids.iter().enumerate() {
-                let (input, items) =
-                    sources.get(id).ok_or_else(|| format!("{}: no input for {id}", selection.display()))?;
+            for (index, (id, input, items)) in matrix.iter().enumerate() {
                 let facts = match facts.strip_suffix('}') {
                     Some(given) if facts != "{}" => {
                         let placement = PLACEMENTS[index % PLACEMENTS.len()];
@@ -455,15 +491,38 @@ pub fn projection(inputs: &[impl AsRef<Path>], selection: &Path, out: &Path) -> 
                     }
                     _ => facts.to_owned(),
                 };
-                lines.push(format!(
-                    "{{\"id\":{},{input},\"target\":\"{}\",\"facts\":{facts}}}",
-                    json_text(id),
-                    target.name
-                ));
+                lines.push(format!("{{\"id\":{id},{input},\"target\":\"{}\",\"facts\":{facts}}}", target.name));
             }
         }
     }
-    write_lines(out, &lines)
+    lines.extend(explicit);
+    write_lines(out, lines)
+}
+
+fn input_fields(input: &Json) -> String {
+    let markdown = json(input.get("markdown").units().unwrap_or_default());
+    let media = match input.get("media") {
+        media @ Json::Array(_) => media.encoded(),
+        _ => "[]".to_owned(),
+    };
+    format!("\"markdown\":{markdown},\"media\":{media}")
+}
+
+fn replay_facts(record: &mut Json) -> String {
+    let facts = record.get_mut("facts").expect("a case with explicit facts");
+    if let Some(Json::Array(items)) = facts.get_mut("items") {
+        for item in items {
+            if let Json::Object(entries) = item {
+                for key in ["spoiler", "inline"] {
+                    let key: Vec<_> = key.encode_utf16().collect();
+                    if !entries.iter().any(|(name, _)| *name == key) {
+                        entries.push((key, Json::Bool(false)));
+                    }
+                }
+            }
+        }
+    }
+    facts.encoded()
 }
 
 fn items(ids: &[&[u16]]) -> String {
@@ -485,7 +544,12 @@ fn items(ids: &[&[u16]]) -> String {
     items.join(",")
 }
 
-fn write_lines(out: &Path, lines: &[String]) -> Result {
+fn write_lines(out: &Path, mut lines: Vec<String>) -> Result {
+    let (first, records) = lines.split_first_mut().ok_or_else(|| format!("{}: no header", out.display()))?;
+    let mut header: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(first).map_err(at(out.display()))?;
+    header.insert("cases".to_owned(), records.len().into());
+    *first = serde_json::to_string(&header).map_err(at(out.display()))?;
     fs::write(out, lines.join("\n") + "\n").map_err(at(out.display()))
 }
 
@@ -565,9 +629,8 @@ pub fn compare(binding: &str, cases: &[Case], out: &Path, skips_ill_formed: bool
 
 enum Json {
     Null,
-    Other,
     Bool(bool),
-    Number(u32),
+    Number(String),
     String(Vec<u16>),
     Array(Vec<Json>),
     Object(Vec<(Vec<u16>, Json)>),
@@ -584,6 +647,14 @@ impl Json {
         }
     }
 
+    fn get_mut(&mut self, key: &str) -> Option<&mut Json> {
+        let key: Vec<u16> = key.encode_utf16().collect();
+        match self {
+            Json::Object(entries) => entries.iter_mut().find(|(name, _)| *name == key).map(|(_, value)| value),
+            _ => None,
+        }
+    }
+
     fn units(&self) -> Option<&[u16]> {
         match self {
             Json::String(units) => Some(units),
@@ -593,7 +664,7 @@ impl Json {
 
     fn number(&self) -> Option<u32> {
         match self {
-            Json::Number(number) => Some(*number),
+            Json::Number(number) => number.parse().ok(),
             _ => None,
         }
     }
@@ -606,6 +677,43 @@ impl Json {
         match self {
             Json::Array(items) => items,
             _ => &[],
+        }
+    }
+
+    fn encoded(&self) -> String {
+        let mut out = String::new();
+        self.write_json(&mut out);
+        out
+    }
+
+    fn write_json(&self, out: &mut String) {
+        match self {
+            Json::Null => out.push_str("null"),
+            Json::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
+            Json::Number(number) => out.push_str(number),
+            Json::String(units) => out.push_str(&json(units)),
+            Json::Array(items) => {
+                out.push('[');
+                for (index, item) in items.iter().enumerate() {
+                    if index != 0 {
+                        out.push(',');
+                    }
+                    item.write_json(out);
+                }
+                out.push(']');
+            }
+            Json::Object(entries) => {
+                out.push('{');
+                for (index, (name, value)) in entries.iter().enumerate() {
+                    if index != 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&json(name));
+                    out.push(':');
+                    value.write_json(out);
+                }
+                out.push('}');
+            }
         }
     }
 }
@@ -675,7 +783,7 @@ impl Parser<'_> {
                     self.at += 1;
                 }
                 let number = std::str::from_utf8(&self.bytes[start..self.at]).ok()?;
-                Some(number.parse().map_or(Json::Other, Json::Number))
+                Some(Json::Number(number.to_owned()))
             }
             _ => None,
         }

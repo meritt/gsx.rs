@@ -42,6 +42,8 @@ Method: Wasm built by `cargo xtask wasm`, run in Node.js 26.13 on an Intel i9-10
 
 Rust serializes and projects an existing document. Other bindings accept source text and optional parse-time media declarations on each call. Typed methods raise a parse error for rejected input; raw methods retain the error object. Document diagnostics are returned without raising, by `parse` in the document and by `project` in the projection.
 
+The npm `targets()` result is deeply frozen, including nested arrays and objects. Its TypeScript type is `readonly Readonly<Target>[]`, so nested arrays have the standard array types. Use `structuredClone` to edit nested data in a copy. Annotate the copy as `Target` to edit its top-level fields as well.
+
 Signatures and types: [TypeScript](../../packages/npm/src/gsx.d.ts), [Swift](../../packages/swift/Sources/GSX/GSX.swift), [Python](../../packages/python/src/gsx/__init__.py).
 
 Swift nests every public type in the `GSX` enum, which shares the module's name: client code writes `GSX.Document`, `GSX.Measurement`, `GSX.Unit` or `GSX.Layout`, and Foundation or SwiftUI types of the same names remain unambiguous. `GSX.targets` is a throwing property: a failed call or decode throws instead of trapping.
@@ -52,6 +54,7 @@ The media ID members expose the core's [media ID and group rules](conformance.md
 
 | Package | Runtime and artifact |
 | --- | --- |
+| `gsx-core` | Rust 1.100.0+; source crate |
 | `@meritt/gsx-wasm` | Browser or Node.js 26.13+; ESM and `gsx.wasm` |
 | `GSX` | Swift tools 6.2, macOS 27+; universal arm64/x86_64 static XCFramework |
 | `gsx` | Python 3.10+ with `ctypes`; macOS 11+ universal2, manylinux_2_28 or musllinux_1_2 on x86_64/aarch64 |
@@ -94,11 +97,13 @@ Invalid UTF-8 and lone surrogates produce `MARKDOWN_INVALID_TEXT` with a one-uni
 
 Facts have ceilings far above every platform limit. `wire::refused` decides them before projection, and every binding raises its message as a binding error, distinct from parse-error JSON, also when the text is oversized or invalid. It refuses more than 1024 `items` (`items has 1025 entries, over 1024`), an item ID outside the media ID rule (`item 0 id is not a media ID`), and an item alt, `title`, `targetUrl` or `spoilerText` longer than 65536 UTF-16 units (`item 0 alt is over 65536 UTF-16 units`, `title is over 65536 UTF-16 units`). It checks the item count, then each item's ID and alt in item order, then `title`, `targetUrl` and `spoilerText`, so every binding reports the same first refusal, named in the wire spelling. No publishable post reaches the ceilings: the longest limits on these facts are the Bluesky alt of 20000 UTF-8 bytes, which is at most 20000 UTF-16 units, the TikTok title of 2200 units and the 50 items of a Telegram rich HTML post. They bound the work a call spends on text outside the document's [size limit](conformance.md#limits), which projection copies, measures and fits per item and per render. Rust callers of `project::project` apply the same check with `wire::refused`.
 
+Python snapshots the yielded items before reading their fields, using one reference per item. For an oversized selection, it validates each item and passes the count to the C ABI. When an item encoder produces malformed bytes, Python passes the first such entry to the C ABI so its target, media and item encoding checks keep their order.
+
 ## C ABI
 
 The generated [gsx.h](../../crates/gsx-ffi/include/gsx.h) defines the ABI. `gsx_parse`, `gsx_serialize`, `gsx_project` and `gsx_targets` return an opaque output handle. Read its borrowed bytes with `gsx_output_json`, then release the handle with `gsx_output_free`. A binding failure returns null and an error handle; read `gsx_error_message` and release it with `gsx_error_free`. Parsing failures remain JSON results. Operation dispatch catches Rust panics; pointer validity remains the caller's responsibility. `gsx_is_media_id` applies the core's media ID rule to UTF-8 bytes, and `GSX_MEDIA_ID_MAX_BYTES`, `GSX_MEDIA_GROUP_MIN` and `GSX_MEDIA_GROUP_MAX` mirror the core constants under a compile-time equality check. cbindgen emits no string constants, so `cargo xtask header` writes `GSX_MEDIA_ID_PATTERN` from `document::MEDIA_ID_PATTERN`, and `cargo xtask header --check` rejects a stale value. Callers that cannot read macros, such as `ctypes`, read the same values from `gsx_media_id_max_bytes`, `gsx_media_group_min`, `gsx_media_group_max` and `gsx_media_id_pattern`; like `gsx_version`, each takes no arguments and needs no struct layout shared with the caller, and the pattern is a static NUL-terminated string.
 
-Optional C limits use negative values for absence; `gsx_facts_default` returns a `gsx_facts` value with absent limits and zeroed flags (`uint8_t`, zero for false and non-zero for true). Null string pointers mean absent strings. For `facts.items`, a null pointer with zero length means no selection fact; a non-null pointer with zero length means an explicitly empty selection. An item ID outside the core's media ID rule is a binding error on every binding, with the message from `wire::refused` like the other [fact ceilings](#wire-format), so every generated `media:` reference matches the grammar consumers rewrite. `gsx_version` identifies the linked build.
+Optional C limits use negative values for absence; `gsx_facts_default` returns a `gsx_facts` value with absent limits and zeroed flags (`uint8_t`, zero for false and non-zero for true). Null string pointers mean absent strings. For `facts.items`, a null pointer with zero length means no selection fact; a non-null pointer with zero length means an explicitly empty selection. A null pointer with a length greater than `gsx_fact_max_items()` requests the count refusal without providing entries. `gsx_fact_max_items()` returns the core ceiling, and callers supply the actual count after their own type and encoding validation. An item ID outside the core's media ID rule is a binding error on every binding, with the message from `wire::refused` like the other [fact ceilings](#wire-format), so every generated `media:` reference matches the grammar consumers rewrite. `gsx_version` identifies the linked build.
 
 ## Wasm boundary
 
@@ -112,4 +117,4 @@ The [raw Wasm exports](../../crates/gsx-wasm/src/lib.rs) receive UTF-8 in a reus
 | Item format, also C `GSX_FORMAT_*` | 0 image, 1 GIF, 2 video, 3 audio |
 | Wasm item flags | Bit 0 spoiler, bit 1 inline; C uses separate `uint8_t` fields |
 
-Item IDs, formats, alts and flags are parallel arrays of equal length. An absent alt is `undefined`; `listed` distinguishes an omitted items fact from an empty selection. Parse-time media IDs and covers also have equal lengths. Unknown targets, invalid facts and mismatched arrays are binding errors, distinct from parse-error JSON.
+Item IDs, formats, alts and flags are parallel arrays of equal length. An absent alt is `undefined`. The `project` parameter `listed` is a Wasm `i32`, with 0 for an omitted items fact and 1 for an explicit selection, including an empty selection. The JS facade validates the iterable in one pass, keeping at most the ceiling's worth of entries. It discards the entries once the count crosses the ceiling and finishes validating and counting the iterable. `refusedItems(count, target)` resolves the target and reports the count refusal before the wrapper copies any text or items to Wasm. Parse-time media IDs and covers also have equal lengths. Unknown targets, invalid facts and mismatched arrays are binding errors, distinct from parse-error JSON.

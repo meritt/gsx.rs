@@ -8,17 +8,30 @@ use std::process::{Command, ExitCode, Stdio};
 use std::{env, fs};
 
 use gsx_core::document;
+use gsx_core::project::FACT_MAX_ITEMS;
 use serde_json::{Value, json};
 
 const USAGE: &str = "usage: cargo xtask header [--check] | wasm | xcframework | wheel | replay [npm|swift|python]... \
-                     | dist [<dir>] [--wheels <dir>] | pin [--check] [<dir>] | corpus | bench [--wasm] [--out <file>]";
+                     | macos-wheel-environment [--local] \
+                     | package <crate|npm|swift|python> <dir> [--replay] \
+                     | verify-package <crate|npm|swift|python> <archive> \
+                     | dist [<dir>] [--wheels <dir>] | pin [--check] [<swift-zip-or-dir>] \
+                     | corpus | bench [--wasm] [--out <file>]";
 
 const RELEASES: &str = "https://github.com/meritt/gsx.rs/releases/download";
 
 const BINARYEN: &str = "133";
 
-const WASM_OPT_FLAGS: [&str; 5] =
-    ["-Os", "--low-memory-unused", "--strip-debug", "--strip-producers", "--strip-target-features"];
+const WASM_OPT_FLAGS: [&str; 8] = [
+    "-Os",
+    "--one-caller-inline-max-function-size=120",
+    "--converge",
+    "--reorder-functions-by-name",
+    "--low-memory-unused",
+    "--strip-debug",
+    "--strip-producers",
+    "--strip-target-features",
+];
 
 const WASM_GZIP_BUDGET: u64 = 375_000;
 
@@ -26,22 +39,14 @@ const GLUE_MARKER: &str = "/* @glue */";
 
 const MACOS: &str = "27.0";
 
-const WHEEL_MACOS: &str = "11.0";
+const WHEEL_PLATFORMS: &str = include_str!("../wheel-platforms.txt");
 
 const SOURCE_DATE_EPOCH: &str = "315532800";
 
 const APPLE_TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
 
-const LINUX_WHEELS: [&str; 4] =
-    ["manylinux_2_28_aarch64", "manylinux_2_28_x86_64", "musllinux_1_2_aarch64", "musllinux_1_2_x86_64"];
-
 const CORPUS: [&str; 2] = ["testdata/corpus/document.jsonl", "testdata/corpus/diagnostics.jsonl"];
 const SELECTION: &str = "testdata/corpus/targets/x-plain.jsonl";
-const PROJECTION: &str = "target/staging/projection.jsonl";
-const MEDIA: &str = "target/staging/media.jsonl";
-const SIZES: &str = "target/staging/sizes.jsonl";
-const LIMITS: &str = "target/staging/limits.jsonl";
-const CEILINGS: &str = "target/staging/ceilings.jsonl";
 
 type Result<T = ()> = std::result::Result<T, String>;
 
@@ -53,8 +58,13 @@ fn main() -> ExitCode {
         ["header", "--check"] => header(true),
         ["wasm"] => wasm().map(drop),
         ["xcframework"] => xcframework().map(drop),
-        ["wheel"] => wheel().map(drop),
+        ["wheel"] => wheel().and_then(|path| check_package("python", &path, false, None)),
+        ["macos-wheel-environment"] => macos_wheel_environment(false),
+        ["macos-wheel-environment", "--local"] => macos_wheel_environment(true),
         ["replay", bindings @ ..] => replay(bindings),
+        ["package", product, out] => package(product, Path::new(out), false),
+        ["package", product, out, "--replay"] => package(product, Path::new(out), true),
+        ["verify-package", product, archive] => verify_package(product, Path::new(archive)),
         ["dist"] => dist(None, None),
         ["dist", "--wheels", wheels] => dist(None, Some(Path::new(wheels))),
         ["dist", dir] => dist(Some(Path::new(dir)), None),
@@ -159,15 +169,20 @@ fn wasm() -> Result<PathBuf> {
     }
     let template = root.join("packages/npm/src/gsx.js");
     let text = read(&template)?;
-    if text.matches(GLUE_MARKER).count() != 1 || text.matches("'@VERSION@'").count() != 1 {
-        return Err(format!("{} needs one {GLUE_MARKER} and one '@VERSION@'", template.display()));
+    for marker in [GLUE_MARKER, "'@VERSION@'", "Number('@FACT_MAX_ITEMS@')"] {
+        if text.matches(marker).count() != 1 {
+            return Err(format!("{} needs one {marker}", template.display()));
+        }
     }
-    let text = text.replace(GLUE_MARKER, glue.trim_end()).replace("'@VERSION@'", &format!("'{version}'"));
+    let text = text
+        .replace(GLUE_MARKER, glue.trim_end())
+        .replace("'@VERSION@'", &format!("'{version}'"))
+        .replace("Number('@FACT_MAX_ITEMS@')", &FACT_MAX_ITEMS.to_string());
     write(&dist.join("gsx.js"), &text)?;
     copy(&root.join("packages/npm/src/gsx.d.ts"), &dist.join("gsx.d.ts"))?;
     copy(&root.join("schema/gsx-1.schema.json"), &dist.join("gsx-1.schema.json"))?;
-    copy(&root.join("LICENSE"), &dist.join("LICENSE"))?;
     copy(&manifest, &dist.join("package.json"))?;
+    package_inventory("stage", "npm", &dist, &version, "")?;
     Ok(dist)
 }
 
@@ -202,42 +217,39 @@ fn xcframework() -> Result<PathBuf> {
         .arg(work.join("include"))
         .arg("-output")
         .arg(&framework))?;
+    package_inventory("stage", "swift", framework.parent().ok_or("framework has no parent")?, &version()?, "")?;
     Ok(framework)
 }
 
 fn wheel() -> Result<PathBuf> {
     let root = root();
     let version = version()?;
-    let pyproject = root.join("packages/python/pyproject.toml");
-    let text = read(&pyproject)?;
-    let field = |key: &str| {
-        text.lines()
-            .find_map(|line| line.strip_prefix(&format!("{key} = \"")).and_then(|v| v.strip_suffix('"')))
-            .ok_or_else(|| format!("{} has no {key}", pyproject.display()))
-    };
-    if field("version")? != version {
-        return Err(format!("{} has version {}, Cargo.toml {version}", pyproject.display(), field("version")?));
-    }
-    let summary = field("description")?;
-    let requires_python = field("requires-python")?;
 
     let work = root.join("target/staging/wheel");
     fresh_dir(&work)?;
     let (library, platform) = if cfg!(target_os = "macos") {
+        let (platform, minimum) = macos_wheel_platform()?;
+        let tools = MacosWheelTools::find()?;
         let mut libraries = Vec::new();
         for target in APPLE_TARGETS {
-            run(ffi_build("cdylib")?.env("MACOSX_DEPLOYMENT_TARGET", WHEEL_MACOS).args([
+            run(ffi_build("cdylib")?.env("SDKROOT", &tools.sdk).env("MACOSX_DEPLOYMENT_TARGET", &minimum).args([
                 "--target",
                 target,
                 "--",
                 "-C",
+                &format!("linker={}", tools.clang),
+                "-C",
+                &format!("link-arg=--ld-path={}", tools.linker),
+                "-C",
                 "link-arg=-Wl,-install_name,@rpath/libgsx.dylib",
+                "-C",
+                "link-arg=-Wl,-S,-adhoc_codesign",
             ]))?;
             libraries.push(build_dir().join(format!("{target}/release/libgsx_ffi.dylib")));
         }
         let library = work.join("libgsx.dylib");
         lipo(&libraries, &library)?;
-        (library, format!("macosx_{}_universal2", WHEEL_MACOS.replace('.', "_")))
+        (library, platform.to_owned())
     } else if cfg!(target_os = "linux") {
         linux_library(&work)?
     } else {
@@ -246,44 +258,82 @@ fn wheel() -> Result<PathBuf> {
 
     let tag = format!("py3-none-{platform}");
     let tree = work.join("tree");
-    let info = format!("gsx-{version}.dist-info");
-    copy(&root.join("packages/python/src/gsx"), &tree.join("gsx"))?;
-    copy(&library, &tree.join("gsx").join(library.file_name().ok_or("library has no name")?))?;
-    copy(&root.join("LICENSE"), &tree.join(&info).join("licenses/LICENSE"))?;
-    write(
-        &tree.join(&info).join("METADATA"),
-        &format!(
-            "Metadata-Version: 2.4\nName: gsx\nVersion: {version}\nSummary: {summary}\n\
-             Requires-Python: {requires_python}\n\
-             License-Expression: MIT\nLicense-File: LICENSE\n\
-             Project-URL: Repository, https://github.com/meritt/gsx.rs\n"
-        ),
-    )?;
-    write(
-        &tree.join(&info).join("WHEEL"),
-        &format!("Wheel-Version: 1.0\nGenerator: gsx-xtask\nRoot-Is-Purelib: false\nTag: {tag}\n"),
-    )?;
-
-    let mut files = files(&tree)?;
-    files.retain(|name| !name.contains("__pycache__"));
-    let mut record = String::new();
-    for name in &files {
-        let path = tree.join(name);
-        let hex = capture(Command::new("sha256sum").arg(&path))?;
-        let hex = hex.split_whitespace().next().ok_or_else(|| format!("shasum {}", path.display()))?;
-        let size = fs::metadata(&path).map_err(at(path.display()))?.len();
-        record.extend([name.as_str(), ",sha256=", &base64url(hex)?, ",", &size.to_string(), "\n"]);
+    for file in ["__init__.py", "py.typed"] {
+        copy(&root.join("packages/python/src/gsx").join(file), &tree.join("gsx").join(file))?;
     }
-    let record_name = format!("{info}/RECORD");
-    record.extend([record_name.as_str(), ",,\n"]);
-    write(&tree.join(&record_name), &record)?;
-    files.push(record_name);
+    copy(&library, &tree.join("gsx").join(library.file_name().ok_or("library has no name")?))?;
+    package_inventory("stage", "python", &tree, &version, &platform)?;
 
     let out = root.join("packages/python/dist");
     fresh_dir(&out)?;
     let wheel = out.join(format!("gsx-{version}-{tag}.whl"));
-    zip(&tree, &files, &wheel)?;
+    run(Command::new(python()).arg(root.join("xtask/package.py")).arg("zip").arg(&tree).arg(&wheel).arg(&version))?;
     Ok(wheel)
+}
+
+struct MacosWheelTools {
+    clang: String,
+    linker: String,
+    sdk: String,
+}
+
+impl MacosWheelTools {
+    fn find() -> Result<Self> {
+        Ok(Self {
+            clang: macos_xcrun(&["--find", "clang"])?,
+            linker: macos_xcrun(&["--find", "ld"])?,
+            sdk: macos_xcrun(&["--show-sdk-path"])?,
+        })
+    }
+}
+
+fn macos_xcrun(args: &[&str]) -> Result<String> {
+    capture(Command::new("/usr/bin/xcrun").args(["--sdk", "macosx"]).args(args))
+}
+
+fn macos_wheel_environment(local: bool) -> Result {
+    if !cfg!(target_os = "macos") {
+        return Err("macos-wheel-environment requires macOS".to_owned());
+    }
+    let image = if local {
+        json!({"provider": "local"})
+    } else {
+        let image_field = |key| {
+            env::var(key)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| format!("missing macOS runner image identity ({key})"))
+        };
+        json!({"provider": "github-actions", "os": image_field("ImageOS")?, "version": image_field("ImageVersion")?})
+    };
+    let tools = MacosWheelTools::find()?;
+    let clang = capture(Command::new(tools.clang).arg("--version"))?;
+    let linker = capture(Command::new(tools.linker).arg("-version_details"))?;
+    let linker: Value = serde_json::from_str(&linker).map_err(at("ld -version_details"))?;
+    let python = capture(Command::new(python()).args([
+        "-I",
+        "-c",
+        "import platform, zlib; print(platform.python_version(), zlib.ZLIB_RUNTIME_VERSION)",
+    ]))?;
+    let (python, zlib) = python.split_once(' ').ok_or("Python did not report its version and zlib version")?;
+    let (_, minimum) = macos_wheel_platform()?;
+    let identity = json!({
+        "image": image,
+        "host_arch": env::consts::ARCH,
+        "macos_build": capture(Command::new("/usr/bin/sw_vers").arg("-buildVersion"))?,
+        "rustc": capture(rustc().arg("-vV"))?,
+        "cargo": capture(cargo().arg("-Vv"))?,
+        "xcode": macos_xcrun(&["xcodebuild", "-version"])?,
+        "sdk": macos_xcrun(&["--show-sdk-version"])?,
+        "sdk_build": macos_xcrun(&["--show-sdk-build-version"])?,
+        "clang": clang.lines().next().ok_or("clang --version returned no version")?,
+        "ld": linker,
+        "python": python,
+        "zlib": zlib,
+        "deployment_targets": {APPLE_TARGETS[0]: minimum, APPLE_TARGETS[1]: minimum},
+    });
+    println!("{identity:#}");
+    Ok(())
 }
 
 fn linux_library(work: &Path) -> Result<(PathBuf, String)> {
@@ -306,199 +356,171 @@ fn linux_library(work: &Path) -> Result<(PathBuf, String)> {
     Ok((library, format!("{family}_{}_{}", version.join("_"), env::consts::ARCH)))
 }
 
-struct Artifacts {
-    wasm_gzip: u64,
-    out: PathBuf,
-    npm: String,
-    xcf: String,
-    wheel: String,
-    checksum: String,
-}
-
-fn artifacts() -> Result<Artifacts> {
-    let out = staging()?;
-    let cases = cases()?;
-    let (npm, wasm_gzip) = npm_package(&out, &cases)?;
-    let (xcf, checksum) = swift_package(&out, &cases)?;
-    let wheel = python_package(&out, &cases)?;
-    Ok(Artifacts { wasm_gzip, out, npm, xcf, wheel, checksum })
-}
-
 fn replay(bindings: &[&str]) -> Result {
-    if bindings.is_empty() {
-        return artifacts().map(drop);
+    const BINDINGS: [&str; 3] = ["npm", "swift", "python"];
+
+    let bindings = if bindings.is_empty() { &BINDINGS[..] } else { bindings };
+    if let Some(binding) = bindings.iter().find(|binding| !BINDINGS.contains(binding)) {
+        return Err(format!("replay: no binding {binding}; npm, swift or python"));
     }
-    let out = staging()?;
-    let cases = cases()?;
+    let replay = Replay::prepare(&env::temp_dir())?;
     for binding in bindings {
-        match *binding {
-            "npm" => npm_package(&out, &cases).map(drop)?,
-            "swift" => swift_package(&out, &cases).map(drop)?,
-            "python" => python_package(&out, &cases).map(drop)?,
-            other => return Err(format!("replay: no binding {other}; npm, swift or python")),
-        }
+        let out = replay_staging(binding);
+        fresh_dir(&out)?;
+        check_package(binding, &build_package(binding, &out)?, true, Some(&replay))?;
     }
     Ok(())
 }
 
-fn staging() -> Result<PathBuf> {
-    let out = root().join("target/staging/release");
-    fresh_dir(&out)?;
-    Ok(out)
+fn replay_staging(binding: &str) -> PathBuf {
+    root().join("target/staging/replay").join(binding)
 }
 
-fn npm_package(out: &Path, cases: &[corpus::Case]) -> Result<(String, u64)> {
+fn build_npm(out: &Path) -> Result<String> {
     let stage = wasm()?;
-    let wasm_gzip = gzip_size(&stage.join("gsx.wasm"))?;
-    println!("gsx.wasm: {wasm_gzip} bytes in gzip -9, budget {WASM_GZIP_BUDGET}");
-    if wasm_gzip > WASM_GZIP_BUDGET {
-        return Err(format!("gsx.wasm is {wasm_gzip} bytes in gzip, over the budget of {WASM_GZIP_BUDGET}"));
-    }
-    let npm = format!("gsx-v{}-npm.tgz", version()?);
+    check_wasm_budget(&stage.join("gsx.wasm"))?;
+    let version = version()?;
+    let npm = format!("gsx-v{version}-npm.tgz");
     pack(&stage, &out.join(&npm))?;
-    check_npm(&out.join(&npm), cases)?;
-    Ok((npm, wasm_gzip))
+    Ok(npm)
 }
 
-fn swift_package(out: &Path, cases: &[corpus::Case]) -> Result<(String, String)> {
+fn swift_archive_name(version: &str) -> String {
+    format!("gsx-v{version}-xcframework.zip")
+}
+
+fn build_swift(out: &Path) -> Result<String> {
     let framework = xcframework()?;
-    let xcf = format!("gsx-v{}-xcframework.zip", version()?);
+    let version = version()?;
+    let xcf = swift_archive_name(&version);
     let parent = framework.parent().ok_or("the XCFramework has no parent")?;
     let names = files(parent)?.into_iter().filter(|name| name.starts_with("GSXFFI.xcframework/")).collect::<Vec<_>>();
-    zip(parent, &names, &out.join(&xcf))?;
-    let checksum = capture(Command::new("swift").args(["package", "compute-checksum"]).arg(out.join(&xcf)))?;
-    check_swift(&out.join(&xcf), cases)?;
-    Ok((xcf, checksum))
+    let path = out.join(&xcf);
+    zip(parent, &names, &path)?;
+    let checksum = capture(Command::new("swift").args(["package", "compute-checksum"]).arg(&path))?;
+    if checksum != sha256(&path)? {
+        return Err(format!("swift package compute-checksum disagrees with SHA-256 for {xcf}"));
+    }
+    println!("{xcf}: SwiftPM checksum {checksum}");
+    Ok(xcf)
 }
 
-fn python_package(out: &Path, cases: &[corpus::Case]) -> Result<String> {
-    let built = wheel()?;
-    let wheel = built.file_name().and_then(|n| n.to_str()).ok_or("the wheel has no name")?.to_owned();
-    copy(&built, &out.join(&wheel))?;
-    check_python(&out.join(&wheel), cases)?;
-    Ok(wheel)
+fn build_python(out: &Path) -> Result<String> {
+    deliver(&wheel()?, out)
+}
+
+fn deliver(built: &Path, out: &Path) -> Result<String> {
+    let name = built.file_name().and_then(|name| name.to_str()).ok_or("the package has no name")?.to_owned();
+    let path = out.join(&name);
+    if fs::canonicalize(built).map_err(at(built.display()))? != path {
+        copy(built, &path)?;
+    }
+    Ok(name)
+}
+
+fn build_crate(out: &Path) -> Result<String> {
+    let version = version()?;
+    run(cargo().args(["package", "-p", "gsx-core", "--locked"]))?;
+    deliver(&build_dir().join(format!("package/gsx-core-{version}.crate")), out)
+}
+
+fn package_inventory(mode: &str, product: &str, path: &Path, version: &str, platform: &str) -> Result {
+    run(Command::new(python())
+        .env("RUSTC", rustc_executable())
+        .arg(root().join("xtask/package.py"))
+        .args([mode, product])
+        .arg(path)
+        .args([version, platform]))
+}
+
+fn package(product: &str, out: &Path, replay: bool) -> Result {
+    let out = env::current_dir().map_err(at("current directory"))?.join(out);
+    fs::create_dir_all(&out).map_err(at(out.display()))?;
+    let out = fs::canonicalize(&out).map_err(at(out.display()))?;
+    let path = build_package(product, &out)?;
+    check_package(product, &path, replay, None)?;
+    println!("{}", path.display());
+    Ok(())
+}
+
+fn build_package(product: &str, out: &Path) -> Result<PathBuf> {
+    let name = match product {
+        "crate" => build_crate(out)?,
+        "npm" => build_npm(out)?,
+        "swift" => build_swift(out)?,
+        "python" => build_python(out)?,
+        _ => return Err(USAGE.to_owned()),
+    };
+    Ok(out.join(name))
 }
 
 fn dist(dir: Option<&Path>, wheels: Option<&Path>) -> Result {
     let version = version()?;
-    let dest = dir_or_default(dir, &version)?;
+    let dest = match dir {
+        Some(dir) => std::path::absolute(dir).map_err(at(dir.display()))?,
+        None => root().join(format!("dist/v{version}")),
+    };
     if dest.exists() && fs::read_dir(&dest).map_err(at(dest.display()))?.next().is_some() {
         return Err(format!("{} is not empty", dest.display()));
     }
-    let Artifacts { wasm_gzip, out, npm, xcf, wheel, checksum } = artifacts()?;
-    let mut wheel_names = vec![wheel];
+
+    let parent = dest.parent().ok_or_else(|| format!("{} has no parent", dest.display()))?;
+    fs::create_dir_all(parent).map_err(at(parent.display()))?;
+    let replay = Replay::prepare(parent)?;
+    let out = replay.dir.join("packages");
+    let staged = replay.dir.join("release");
+    fs::create_dir(&out).map_err(at(out.display()))?;
+    let products = ["crate", "npm", "swift", "python"];
+    let archives = products.into_iter().map(|product| build_package(product, &out)).collect::<Result<Vec<_>>>()?;
+    let mut command = Command::new(python());
+    command.arg(root().join("xtask/release.py")).args(["dist", &version]).arg(&out).arg(&staged);
     if let Some(wheels) = wheels {
-        wheel_names.extend(linux_wheels(wheels, &version, &out)?);
+        command.arg("--wheels").arg(wheels);
     }
-
-    let files: Vec<&str> =
-        [npm.as_str(), xcf.as_str()].into_iter().chain(wheel_names.iter().map(String::as_str)).collect();
-    let sums = capture(Command::new("shasum").args(["-a", "256"]).args(&files).current_dir(&out))?;
-    write(&out.join("SHA256SUMS"), &format!("{sums}\n"))?;
-    let sha = |name: &str| -> Result<String> {
-        sums.lines()
-            .find_map(|line| line.strip_suffix(name).map(|hash| hash.trim().to_owned()))
-            .ok_or_else(|| format!("no SHA-256 for {name}"))
-    };
-    if checksum != sha(&xcf)? {
-        return Err(format!("swift package compute-checksum {xcf} is {checksum}, not its SHA-256"));
+    run(&mut command)?;
+    for (product, archive) in products.into_iter().zip(archives) {
+        let name = archive.file_name().ok_or_else(|| format!("{} has no filename", archive.display()))?;
+        check_package(product, &staged.join(name), true, Some(&replay))?;
     }
-    let size = |name: &str| fs::metadata(out.join(name)).map(|m| m.len()).map_err(at(out.join(name).display()));
-
-    let mut entries = vec![
-        json!({
-            "name": npm,
-            "product": "npm",
-            "channel": "npm",
-            "package": "@meritt/gsx-wasm",
-            "wasm_gzip": wasm_gzip,
-            "size": size(&npm)?,
-            "sha256": sha(&npm)?,
-        }),
-        json!({
-            "name": xcf,
-            "product": "xcframework",
-            "channel": "swiftpm",
-            "module": "GSXFFI",
-            "targets": APPLE_TARGETS,
-            "macos": MACOS,
-            "header": "gsx.h",
-            "size": size(&xcf)?,
-            "sha256": sha(&xcf)?,
-            "swiftpm_checksum": checksum,
-        }),
-    ];
-    for wheel in &wheel_names {
-        entries.push(json!({
-            "name": wheel,
-            "product": "wheel",
-            "channel": "pypi",
-            "package": "gsx",
-            "size": size(wheel)?,
-            "sha256": sha(wheel)?,
-        }));
-    }
-    let manifest = json!({
-        "name": "gsx",
-        "version": version,
-        "commit": git(&["rev-parse", "HEAD"])?,
-        "dirty": !git(&["status", "--porcelain", "--untracked-files=no"])?
-            .is_empty(),
-        "files": entries,
-        "swift": {
-            "package": "GSX",
-            "product": "GSX",
-            "macos": MACOS,
-            "binary_target": format!("{RELEASES}/v{version}/{xcf}"),
-            "checksum": checksum,
-        },
-        "channels": {
-            "npm": "https://registry.npmjs.org",
-            "swiftpm": "https://github.com/meritt/gsx.rs",
-            "pypi": "https://pypi.org/project/gsx",
-            "crates.io": "gsx-core",
-        },
-        "tools": {
-            "rustc": capture(rustc().arg("-V"))?,
-            "wasm-bindgen": locked_version("wasm-bindgen")?,
-            "binaryen": BINARYEN,
-            "xcode": capture(Command::new("xcodebuild").arg("-version"))?.lines().next().unwrap_or_default(),
-        },
-    });
-    let manifest = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-    write(&out.join("release-manifest.json"), &format!("{manifest}\n"))?;
-
-    fs::create_dir_all(&dest).map_err(at(dest.display()))?;
-    for name in files.iter().copied().chain(["SHA256SUMS", "release-manifest.json"]) {
-        copy(&out.join(name), &dest.join(name))?;
-    }
+    fs::rename(&staged, &dest).map_err(at(dest.display()))?;
     println!("{}", dest.display());
     Ok(())
 }
 
-fn linux_wheels(dir: &Path, version: &str, out: &Path) -> Result<Vec<String>> {
-    let prefix = format!("gsx-{version}-py3-none-");
-    let mut names = Vec::new();
-    for entry in fs::read_dir(dir).map_err(at(dir.display()))? {
-        let name = entry
-            .map_err(at(dir.display()))?
-            .file_name()
-            .into_string()
-            .map_err(|name| format!("{}: {} is not UTF-8", dir.display(), name.display()))?;
-        let platform = name.strip_prefix(&prefix).and_then(|rest| rest.strip_suffix(".whl"));
-        match platform {
-            Some(platform) if LINUX_WHEELS.contains(&platform) => names.push(name),
-            _ => return Err(format!("{}: {name} is not a gsx {version} Linux wheel", dir.display())),
+fn verify_package(product: &str, archive: &Path) -> Result {
+    let archive = fs::canonicalize(archive).map_err(at(archive.display()))?;
+    check_package(product, &archive, true, None)
+}
+
+fn check_package(product: &str, archive: &Path, install: bool, replay: Option<&Replay>) -> Result {
+    let check: Option<fn(&Path, &Replay) -> Result> = match product {
+        "npm" => Some(check_npm),
+        "swift" => Some(check_swift),
+        "python" => Some(check_python),
+        "crate" => None,
+        _ => return Err(USAGE.to_owned()),
+    };
+    let expected = sha256(archive)?;
+    package_inventory("check", product, archive, &version()?, "")?;
+    if let Some(check) = check.filter(|_| install) {
+        match replay {
+            Some(replay) => check(archive, replay)?,
+            None => check(archive, &Replay::prepare(&env::temp_dir())?)?,
         }
     }
-    names.sort();
-    if names.len() != LINUX_WHEELS.len() {
-        return Err(format!("{}: {} Linux wheels, expected {}", dir.display(), names.len(), LINUX_WHEELS.len()));
+    if sha256(archive)? != expected {
+        return Err(format!("{} changed during verification", archive.display()));
     }
-    for name in &names {
-        copy(&dir.join(name), &out.join(name))?;
-    }
-    Ok(names)
+    Ok(())
+}
+
+fn macos_wheel_platform() -> Result<(&'static str, String)> {
+    let tag = WHEEL_PLATFORMS.lines().next().ok_or("missing macOS wheel platform")?;
+    let minimum = tag
+        .strip_prefix("macosx_")
+        .and_then(|rest| rest.strip_suffix("_universal2"))
+        .ok_or("invalid macOS wheel platform")?;
+    Ok((tag, minimum.replace('_', ".")))
 }
 
 fn pack(from: &Path, tgz: &Path) -> Result {
@@ -519,45 +541,43 @@ fn pack(from: &Path, tgz: &Path) -> Result {
     copy(&archive.path(), tgz)
 }
 
-fn pin(check: bool, dir: Option<&Path>) -> Result {
+fn sha256(path: &Path) -> Result<String> {
+    let file = fs::File::open(path).map_err(at(path.display()))?;
+    let sum = capture(Command::new("sha256sum").stdin(file))?;
+    sum.split_whitespace()
+        .next()
+        .filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("no SHA-256 for {}", path.display()))
+}
+
+fn pin(check: bool, archive: Option<&Path>) -> Result {
     let version = version()?;
-    let dir = dir_or_default(dir, &version)?;
-    let path = dir.join("release-manifest.json");
-    let manifest: Value = read_json(&path)?;
-    if manifest["version"] != version.as_str() {
-        return Err(format!("{} is not a set of version {version}", dir.display()));
-    }
-    let file = manifest["files"]
-        .as_array()
-        .and_then(|files| files.iter().find(|f| f["product"] == "xcframework"))
-        .ok_or_else(|| format!("{} lists no xcframework", dir.display()))?;
-    let (Some(name), Some(sha), Some(checksum)) =
-        (file["name"].as_str(), file["sha256"].as_str(), file["swiftpm_checksum"].as_str())
-    else {
-        return Err(format!("{} has an incomplete xcframework entry", dir.display()));
+    let name = swift_archive_name(&version);
+    let archive = match archive {
+        Some(path) if path.is_dir() => path.join(&name),
+        Some(path) => path.to_owned(),
+        None => {
+            let distribution = root().join(format!("dist/v{version}/{name}"));
+            if distribution.is_file() { distribution } else { replay_staging("swift").join(&name) }
+        }
     };
-    if sha != checksum {
-        return Err(format!("{name}: SwiftPM checksum {checksum} is not its SHA-256 {sha}"));
+    if archive.file_name().and_then(|name| name.to_str()) != Some(&name) || !archive.is_file() {
+        return Err(format!("{}: expected the Swift archive {name}", archive.display()));
     }
+    let checksum = sha256(&archive)?;
     let path = root().join("Package.swift");
     let text = read(&path)?;
-    let pinned = pin_swift(&text, &format!("{RELEASES}/v{version}/{name}"), checksum)?;
+    let pinned = pin_swift(&text, &format!("{RELEASES}/v{version}/{name}"), &checksum)?;
     if check {
         if pinned != text {
-            return Err(format!("Package.swift does not pin {name} of {}: run `cargo xtask pin`", dir.display()));
+            return Err(format!("Package.swift does not pin {} ({checksum})", archive.display()));
         }
         return Ok(());
     }
     write(&path, &pinned)?;
     println!("Package.swift pins {name} {checksum}");
     Ok(())
-}
-
-fn dir_or_default(dir: Option<&Path>, version: &str) -> Result<PathBuf> {
-    match dir {
-        Some(dir) => std::path::absolute(dir).map_err(at(dir.display())),
-        None => Ok(root().join(format!("dist/v{version}"))),
-    }
 }
 
 fn pin_swift(text: &str, url: &str, checksum: &str) -> Result<String> {
@@ -582,109 +602,128 @@ fn pin_swift(text: &str, url: &str, checksum: &str) -> Result<String> {
     Ok(pinned.join("\n") + "\n")
 }
 
-fn corpus_args(command: &mut Command) -> &mut Command {
-    command.args(corpus_files())
+struct Replay {
+    dir: PathBuf,
+    inputs: Vec<PathBuf>,
+    cases: Vec<corpus::Case>,
 }
 
-fn corpus_files() -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = CORPUS.iter().map(|file| root().join(file)).collect();
-    files.extend([PROJECTION, MEDIA, SIZES, LIMITS, CEILINGS].map(|file| root().join(file)));
-    files
-}
-
-fn cases() -> Result<Vec<corpus::Case>> {
-    let projection = root().join(PROJECTION);
-    let parent = projection.parent().ok_or("the projection cases have no directory")?;
-    fs::create_dir_all(parent).map_err(at(parent.display()))?;
-    corpus::projection(&CORPUS.map(|file| root().join(file)), &root().join(SELECTION), &projection)?;
-    corpus::media(&root().join(MEDIA))?;
-    corpus::sizes(&root().join(SIZES))?;
-    corpus::limits(&root().join(LIMITS))?;
-    corpus::ceilings(&root().join(CEILINGS))?;
-    corpus::load(&corpus_files())
-}
-
-fn check_npm(tgz: &Path, cases: &[corpus::Case]) -> Result {
-    let root = root();
-    let consumer = root.join("target/staging/consumer/npm");
-    fresh_dir(&consumer)?;
-    write(&consumer.join("package.json"), "{ \"private\": true, \"type\": \"module\" }\n")?;
-    run(Command::new("pnpm").args(["add", "--offline", "--ignore-scripts"]).arg(tgz).current_dir(&consumer))?;
-    copy(&root.join("packages/npm/test/replay.mjs"), &consumer.join("replay.mjs"))?;
-    let out = consumer.join("replay.jsonl");
-    run(corpus_args(Command::new("node").arg("replay.mjs").arg(&out)).current_dir(&consumer))?;
-    corpus::compare("npm", cases, &out, false)
-}
-
-fn check_swift(zip: &Path, cases: &[corpus::Case]) -> Result {
-    let root = root();
-    let consumer = root.join("target/staging/consumer/swift");
-    fresh_dir(&consumer)?;
-    let package = consumer.join("gsx");
-    for item in ["Package.swift", "packages/swift/Sources", "packages/swift/Tests"] {
-        copy(&root.join(item), &package.join(item))?;
+impl Replay {
+    fn prepare(parent: &Path) -> Result<Self> {
+        let dir = capture(Command::new("mktemp").arg("-d").arg(parent.join("gsx-replay.XXXXXXXX")))?;
+        let mut replay = Self { dir: dir.into(), inputs: Vec::new(), cases: Vec::new() };
+        let original = CORPUS.map(|file| root().join(file));
+        let [projection, media, sizes, limits, ceilings] =
+            ["projection", "media", "sizes", "limits", "ceilings"].map(|name| replay.dir.join(format!("{name}.jsonl")));
+        corpus::projection(&original, &root().join(SELECTION), &projection)?;
+        corpus::media(&media)?;
+        corpus::sizes(&sizes)?;
+        corpus::limits(&limits)?;
+        corpus::ceilings(&ceilings)?;
+        replay.inputs.extend(original);
+        replay.inputs.extend([projection, media, sizes, limits, ceilings]);
+        replay.cases = corpus::load(&replay.inputs)?;
+        Ok(replay)
     }
-    copy(zip, &package.join("GSXFFI.xcframework.zip"))?;
-    let manifest = package.join("Package.swift");
-    let text = read(&manifest)?;
-    let remote = r#".binaryTarget(name: "GSXFFI", url: release.url, checksum: release.checksum)"#;
-    if text.matches(remote).count() != 1 {
-        return Err(format!("Package.swift needs one `{remote}`"));
+
+    fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
+        let mut command = Command::new(program);
+        command.env("TMPDIR", &self.dir);
+        command
     }
-    write(&manifest, &text.replace(remote, r#".binaryTarget(name: "GSXFFI", path: "GSXFFI.xcframework.zip")"#))?;
-    run(Command::new("swift").arg("test").arg("--package-path").arg(&package))?;
-
-    let app = consumer.join("app");
-    write(
-        &app.join("Package.swift"),
-        &format!(
-            "// swift-tools-version: 6.2\n\
-             import PackageDescription\n\n\
-             let package = Package(\n    \
-                 name: \"App\",\n    \
-                 platforms: [.macOS(\"{MACOS}\")],\n    \
-                 dependencies: [.package(path: \"../gsx\")],\n    \
-                 targets: [.executableTarget(name: \"App\", dependencies: [.product(name: \"GSX\", package: \"gsx\")])]\n\
-             )\n"
-        ),
-    )?;
-    copy(&root.join("packages/swift/Replay/main.swift"), &app.join("Sources/App/main.swift"))?;
-    let out = consumer.join("replay.jsonl");
-    run(corpus_args(
-        Command::new("swift").args(["run", "-c", "release", "--package-path"]).arg(&app).arg("App").arg(&out),
-    ))?;
-    corpus::compare("swift", cases, &out, true)
 }
 
-fn check_python(wheel: &Path, cases: &[corpus::Case]) -> Result {
-    let root = root();
-    let consumer = root.join("target/staging/consumer/python");
-    fresh_dir(&consumer)?;
-    let python = env::var("GSX_PYTHON").unwrap_or_else(|_| "python3".to_owned());
-    let venv = consumer.join("venv");
-    run(Command::new(&python).args(["-m", "venv"]).arg(&venv))?;
-    let python = venv.join("bin/python");
-    run(Command::new(&python).args(["-m", "pip", "install", "--quiet", "--no-index", "--no-deps"]).arg(wheel))?;
-    copy(&root.join("packages/python/test/replay.py"), &consumer.join("replay.py"))?;
-    let out = consumer.join("replay.jsonl");
-    run(corpus_args(Command::new(&python).arg("-I").arg(consumer.join("replay.py")).arg(&out)))?;
-    corpus::compare("python", cases, &out, false)
-}
-
-fn base64url(hex: &str) -> Result<String> {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let bytes = (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(hex.get(i..i + 2).unwrap_or("??"), 16).map_err(|e| format!("{hex}: {e}")))
-        .collect::<Result<Vec<u8>>>()?;
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
-        for i in 0..=chunk.len() {
-            out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+impl Drop for Replay {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(&self.dir) {
+            eprintln!("{}: {error}", self.dir.display());
         }
     }
-    Ok(out)
+}
+
+fn check_npm(tgz: &Path, replay: &Replay) -> Result {
+    let root = root();
+    let consumer = replay.dir.join("npm");
+    fresh_dir(&consumer)?;
+    write(&consumer.join("package.json"), "{ \"private\": true, \"type\": \"module\" }\n")?;
+    run(replay.command("pnpm").args(["add", "--offline", "--ignore-scripts"]).arg(tgz).current_dir(&consumer))?;
+    check_wasm_budget(&consumer.join("node_modules/@meritt/gsx-wasm/gsx.wasm"))?;
+    let npm = root.join("packages/npm");
+    let tools = consumer.join("tools");
+    for file in ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"] {
+        copy(&npm.join(file), &tools.join(file))?;
+    }
+    let types = consumer.join("replay.ts");
+    copy(&npm.join("test/replay.ts"), &types)?;
+    run(replay.command("pnpm").args(["install", "--frozen-lockfile", "--ignore-scripts"]).current_dir(&tools))?;
+    run(replay
+        .command("pnpm")
+        .args(["exec", "tsc", "--noEmit", "--strict", "--module", "nodenext", "--target", "esnext"])
+        .arg(types)
+        .current_dir(&tools))?;
+    copy(&npm.join("test/browser.mjs"), &consumer.join("browser.mjs"))?;
+    run(replay.command("node").arg("browser.mjs").current_dir(&consumer))?;
+    copy(&npm.join("test/replay.mjs"), &consumer.join("replay.mjs"))?;
+    let out = consumer.join("replay.jsonl");
+    run(replay.command("node").arg("replay.mjs").arg(&out).args(&replay.inputs).current_dir(&consumer))?;
+    corpus::compare("npm", &replay.cases, &out, false)
+}
+
+fn check_swift(zip: &Path, replay: &Replay) -> Result {
+    let root = root();
+    let consumer = replay.dir.join("swift");
+    fresh_dir(&consumer)?;
+    run(replay
+        .command(python())
+        .arg(root.join("xtask/package.py"))
+        .arg("stage-swift-consumer")
+        .arg(&root)
+        .arg(zip)
+        .arg(&consumer)
+        .arg(root.join("packages/swift/Replay/main.swift")))?;
+    run(replay.command("swift").arg("test").arg("--package-path").arg(consumer.join("gsx")))?;
+    let app = consumer.join("app");
+    let out = consumer.join("replay.jsonl");
+    run(replay
+        .command("swift")
+        .args(["run", "-c", "release", "--package-path"])
+        .arg(&app)
+        .arg("App")
+        .arg(&out)
+        .args(&replay.inputs))?;
+    corpus::compare("swift", &replay.cases, &out, true)
+}
+
+fn check_python(wheel: &Path, replay: &Replay) -> Result {
+    let configured = python();
+    let runtime = env::var_os("GSX_REPLAY_PYTHON").map_or_else(|| configured.clone(), PathBuf::from);
+    let alternate = (runtime != configured).then_some(&configured);
+    std::thread::scope(|scope| {
+        let alternate =
+            alternate.map(|runtime| scope.spawn(move || replay_python(wheel, replay, runtime, "python-alternate")));
+        let primary = replay_python(wheel, replay, &runtime, "python");
+        let alternate =
+            alternate.map_or(Ok(()), |run| run.join().unwrap_or_else(|_| Err("Python replay panicked".into())));
+        primary.and(alternate)
+    })
+}
+
+fn replay_python(wheel: &Path, replay: &Replay, runtime: &Path, consumer: &str) -> Result {
+    let root = root();
+    let consumer = replay.dir.join(consumer);
+    fresh_dir(&consumer)?;
+    let venv = consumer.join("venv");
+    run(replay.command(runtime).args(["-m", "venv"]).arg(&venv))?;
+    let python = venv.join("bin/python");
+    run(replay.command(&python).args(["-m", "pip", "install", "--quiet", "--no-index", "--no-deps"]).arg(wheel))?;
+    copy(&root.join("packages/python/test/replay.py"), &consumer.join("replay.py"))?;
+    let out = consumer.join("replay.jsonl");
+    run(replay.command(&python).arg("-I").arg(consumer.join("replay.py")).arg(&out).args(&replay.inputs))?;
+    corpus::compare(&format!("python ({})", runtime.display()), &replay.cases, &out, false)
+}
+
+fn python() -> PathBuf {
+    tool("GSX_PYTHON", None, "python3")
 }
 
 fn files(dir: &Path) -> Result<Vec<String>> {
@@ -728,6 +767,15 @@ fn zip(dir: &Path, files: &[String], to: &Path) -> Result {
 
 fn gzip_size(path: &Path) -> Result<u64> {
     Ok(output(Command::new("gzip").arg("-9c").arg(path))?.len() as u64)
+}
+
+fn check_wasm_budget(path: &Path) -> Result {
+    let size = gzip_size(path)?;
+    println!("gsx.wasm: {size} bytes in gzip -9, budget {WASM_GZIP_BUDGET}");
+    if size > WASM_GZIP_BUDGET {
+        return Err(format!("gsx.wasm is {size} bytes in gzip, over the budget of {WASM_GZIP_BUDGET}"));
+    }
+    Ok(())
 }
 
 fn regenerate() -> Result {
@@ -788,8 +836,12 @@ fn cargo() -> Command {
     command
 }
 
+fn rustc_executable() -> PathBuf {
+    tool("RUSTC", None, "rustc")
+}
+
 fn rustc() -> Command {
-    let mut command = Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+    let mut command = Command::new(rustc_executable());
     command.current_dir(root());
     command
 }
@@ -828,7 +880,10 @@ fn release_cargo() -> Result<Command> {
         flags.push("-Ctarget-feature=-crt-static".to_owned());
     }
     let mut command = cargo();
-    command.env("SOURCE_DATE_EPOCH", SOURCE_DATE_EPOCH).env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
+    command
+        .env("RUSTC", rustc_executable())
+        .env("SOURCE_DATE_EPOCH", SOURCE_DATE_EPOCH)
+        .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
     Ok(command)
 }
 

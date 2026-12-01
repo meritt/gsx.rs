@@ -81,9 +81,7 @@ fn fit_alt(
     unplaced: Option<&'static measure::Limit>,
 ) -> Alt {
     if !target.carries_alt(format, placement) {
-        let (class, reason) = target.rule(Feature::Media).outcome(Some(When::Refused));
-        let field = FieldName::Alt;
-        let change = Change { class, feature: Feature::Media, reason, field, range: None, truncated: None, slot: None };
+        let change = target.change(Feature::Media, Some(When::Refused), FieldName::Alt, None);
         return Alt { text: None, measurements: vec![], change: Some(change) };
     }
     let context = measure::Context { placement: Placement::Post, media: kind(format) };
@@ -120,18 +118,9 @@ fn fit_alt(
     }
     let change = worst.map(|worst| {
         let when = if text.is_some() { When::Truncated } else { When::Overflow };
-        let (class, reason) = target.rule(Feature::Media).outcome(Some(when));
         let truncated =
             Truncated { unit: worst.unit, maximum: worst.maximum.unwrap_or(0), value: worst.value, exact: false };
-        Change {
-            class,
-            feature: Feature::Media,
-            reason,
-            field: FieldName::Alt,
-            range: None,
-            truncated: Some(truncated),
-            slot: None,
-        }
+        Change { truncated: Some(truncated), ..target.change(Feature::Media, Some(when), FieldName::Alt, None) }
     });
     Alt { text, measurements, change }
 }
@@ -140,15 +129,19 @@ fn authored<'a>(fact: &MediaFact<'a>) -> Option<&'a str> {
     fact.alt.filter(|alt| !alt.trim().is_empty())
 }
 
-pub(super) fn attach(target: &'static Target, facts: &Facts, children: &[Node]) -> Attached {
+pub(super) fn post_spoilers(spoilers: Spoilers, items: &[MediaFact]) -> bool {
+    spoilers == Spoilers::Post && items.iter().any(|fact| fact.spoiler)
+}
+
+pub(super) fn attach(target: &'static Target, facts: &Facts, children: &[Node], threaded: bool) -> Attached {
     let resolved = super::resolved(facts);
-    let mut attached = Attached { items: vec![], changes: vec![], measurements: vec![] };
     let ranges = references(children);
     let limit = target.form.html().map_or(usize::MAX, HtmlForm::item_limit);
     let items = facts.items.unwrap_or_default();
     let items = &items[..items.len().min(limit)];
     let spoilers = if super::story(target, facts) { Spoilers::None } else { target.spoilers };
-    let post = spoilers == Spoilers::Post && items.iter().any(|fact| fact.spoiler);
+    let marked = !threaded && post_spoilers(spoilers, items);
+    let mut attached = Attached { items: vec![], changes: vec![], measurements: vec![] };
     for (index, fact) in items.iter().enumerate() {
         let range = ranges.get(fact.id).map(|&top| children[top].range);
         let alt = authored(fact).and_then(|alt| {
@@ -163,7 +156,7 @@ pub(super) fn attach(target: &'static Target, facts: &Facts, children: &[Node]) 
         let spoiler = match spoilers {
             Spoilers::None => false,
             Spoilers::Items(formats) => fact.spoiler && formats.contains(&fact.format),
-            Spoilers::Post => post,
+            Spoilers::Post => fact.spoiler || marked,
         };
         let when = match (fact.spoiler, spoiler) {
             (true, false) => Some(When::Spoiler),
@@ -171,22 +164,21 @@ pub(super) fn attach(target: &'static Target, facts: &Facts, children: &[Node]) 
             _ => None,
         };
         if let Some(when) = when {
-            let (class, reason) = target.rule(Feature::Media).outcome(Some(when));
             let slot = Some(Slot { block: None, item: index as u32 });
-            let field = FieldName::Text;
-            attached.changes.push(Change {
-                class,
-                feature: Feature::Media,
-                reason,
-                field,
-                range,
-                truncated: None,
-                slot,
-            });
+            attached.changes.push(spoiler_change(target, when, range, slot));
         }
         attached.items.push(Attachment { reference: format!("media:{}", fact.id), alt, spoiler });
     }
     attached
+}
+
+pub(super) fn widen_post(target: &Target, item: &mut Attachment, range: Option<Range>, slot: Option<Slot>) -> Change {
+    item.spoiler = true;
+    spoiler_change(target, When::Post, range, slot)
+}
+
+fn spoiler_change(target: &Target, when: When, range: Option<Range>, slot: Option<Slot>) -> Change {
+    Change { slot, ..target.change(Feature::Media, Some(when), FieldName::Text, range) }
 }
 
 pub fn placed(node: &Node) -> Option<Vec<&str>> {
@@ -246,8 +238,7 @@ impl Layouter {
     }
 
     fn change_at(&mut self, field: FieldName, range: Option<Range>, when: When, slot: Option<Slot>) {
-        let (class, reason) = self.target.rule(Feature::Media).outcome(Some(when));
-        let change = Change { class, feature: Feature::Media, reason, field, range, truncated: None, slot };
+        let change = Change { slot, ..self.target.change(Feature::Media, Some(when), field, range) };
         if !self.laid.changes.contains(&change) {
             self.laid.changes.push(change);
         }

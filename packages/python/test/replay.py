@@ -118,6 +118,80 @@ def main(out, files):
     except gsx.InternalError as error:
         if str(error) != "item 0 id is not a media ID":
             raise
+    item = gsx.MediaFact("a", "image")
+
+    class OneShot:
+        def __init__(self, reported, values):
+            self.reported = reported
+            self.values = iter(values)
+
+        def __len__(self):
+            if self.reported is None:
+                raise TypeError("length is unavailable")
+            return self.reported
+
+        def __length_hint__(self):
+            raise AssertionError("length hint is unavailable")
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            return next(self.values)
+
+    one = gsx.project_json("", "x-plain", gsx.Facts(items=[item]))
+    for reported in (None, 1025):
+        assert gsx.project_json("", "x-plain", gsx.Facts(items=OneShot(reported, [item]))) == one
+    long = [item] * 1026 + [gsx.MediaFact("bad id", "image")]
+    mutable = [item] * 1023 + [gsx.MediaFact("a", "unknown")]
+
+    class SurrogateEscape(str):
+        def encode(self, encoding):
+            return super().encode(encoding, "surrogateescape")
+
+    bad_alt = gsx.MediaFact("a", "image", SurrogateEscape("\0" + chr(0xDC80)))
+    bad_id = gsx.MediaFact(SurrogateEscape(chr(0xDC80)), "image")
+    almost_full = [item] * 1023
+
+    class MutatingItem:
+        format = "image"
+        alt = None
+        spoiler = inline = False
+
+        @property
+        def id(self):
+            mutable.clear()
+            return "a"
+
+    mutable.insert(0, MutatingItem())
+    for target, given, kind, message in (
+        ("x-plain", mutable, ValueError, "facts.items format must be 'image', 'gif', 'video' or 'audio'"),
+        ("x-plain", OneShot(1, long), gsx.InternalError, "items has 1027 entries, over 1024"),
+        ("missing", iter(long), gsx.InternalError, 'unknown target "missing"'),
+        ("missing", long + [gsx.MediaFact("a", "unknown")], ValueError,
+         "facts.items format must be 'image', 'gif', 'video' or 'audio'"),
+        ("missing", long + [gsx.MediaFact("a", "image", chr(0xD800))], TypeError,
+         "facts.items.alt must be a well-formed str"),
+        ("x-plain", almost_full + [bad_alt], gsx.InternalError, "item alt must be UTF-8"),
+        ("x-plain", almost_full + [bad_alt, bad_id], gsx.InternalError, "item alt must be UTF-8"),
+        ("x-plain", OneShot(1, almost_full + [bad_id, bad_alt]), gsx.InternalError, "item id must be UTF-8"),
+        ("missing", almost_full + [item, bad_alt], gsx.InternalError, 'unknown target "missing"'),
+        ("x-plain", almost_full + [bad_alt, gsx.MediaFact("a", "unknown")], ValueError,
+         "facts.items format must be 'image', 'gif', 'video' or 'audio'"),
+    ):
+        try:
+            gsx.project_json(chr(0xD800), target, gsx.Facts(items=given))
+            raise AssertionError("accepted invalid items")
+        except kind as error:
+            if str(error) != message:
+                raise
+    assert mutable == []
+    assert gsx.project_json("", "x-plain", gsx.Facts(items=[item])) == one
+    media = [gsx.Media("a")]
+    text = '::media{id="a"}'
+    empty = gsx.project_json(text, "x-plain", gsx.Facts(items=[]), media)
+    assert empty == gsx.project_json(text, "x-plain", gsx.Facts(items=iter(())), media)
+    assert empty != gsx.project_json(text, "x-plain", gsx.Facts(), media)
     lines = []
     for path in files:
         with open(path, encoding="utf-8") as handle:

@@ -1,3 +1,4 @@
+import { strict as assert } from 'node:assert';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ParseError, VersionError, load } from '@meritt/gsx-wasm';
 
@@ -24,7 +25,19 @@ try {
 }
 
 const wasmUrl = new URL(import.meta.resolve('@meritt/gsx-wasm/gsx.wasm'));
-const fallback = await load(new Response(readFileSync(wasmUrl), { headers: { 'content-type': 'application/octet-stream' } }));
+const wasmBytes = readFileSync(wasmUrl);
+const wasmModule = new WebAssembly.Module(wasmBytes);
+const imports = Object.create(null);
+for (const { module, name } of WebAssembly.Module.imports(wasmModule)) {
+  (imports[module] ??= Object.create(null))[name] = () => {};
+}
+const { exports: { project } } = new WebAssembly.Instance(wasmModule, imports);
+const v033ProjectImporter = new WebAssembly.Module(Buffer.from(
+  'AGFzbQEAAAABKAFgIH9/f39/f39/f39/f39/fHx8fHx/f39/f39/f39/f39/BH9/f38CDwEDZ3N4B3Byb2plY3QAAA==', 'base64'
+));
+new WebAssembly.Instance(v033ProjectImporter, { gsx: { project } });
+
+const fallback = await load(new Response(wasmBytes, { headers: { 'content-type': 'application/octet-stream' } }));
 if (fallback.VERSION !== gsx.VERSION) {
   throw new Error('compileStreaming fallback failed');
 }
@@ -44,6 +57,19 @@ if (
 ) {
   throw new Error(`targets() lists ${names}`);
 }
+
+const catalogTarget = gsx.targets()[0];
+const catalogField = catalogTarget.fields[0];
+const owned = structuredClone(catalogTarget);
+owned.name = 'preview';
+owned.codes.push('EDITOR_LOCAL');
+owned.fields[0].required = !catalogField.required;
+assert.notEqual(catalogTarget.name, owned.name);
+assert.equal(owned.codes.at(-1), 'EDITOR_LOCAL');
+assert.equal(catalogTarget.codes.includes('EDITOR_LOCAL'), false);
+assert.notEqual(owned.fields[0].required, catalogField.required);
+assert.throws(() => catalogTarget.codes.push('EDITOR_LOCAL'), TypeError);
+assert.throws(() => { catalogField.required = !catalogField.required; }, TypeError);
 
 if (gsx.isMediaId('a\ud800') || gsx.isMediaId('\udc00a')) {
   throw new Error('isMediaId accepts a lone surrogate');
@@ -75,6 +101,33 @@ try {
 } catch (error) {
   if (error.message !== 'item 0 id is not a media ID') throw error;
 }
+
+const item = { id: 'a', format: 'image' };
+const one = gsx.projectJSON('', 'x-plain', { items: [item] });
+const long = Array(1025).fill(item);
+long[Symbol.iterator] = function* () { yield item; };
+assert.equal(gsx.projectJSON('', 'x-plain', { items: long }), one);
+const shrinking = Array(1025).fill(item);
+Object.defineProperty(shrinking, 0, { get() { shrinking.length = 1; return item; } });
+assert.equal(gsx.projectJSON('', 'x-plain', { items: shrinking }), one);
+const growing = [{ ...item, get id() {
+  if (growing.length === 1) growing.push(...Array(1026).fill(item));
+  return 'bad id';
+} }];
+assert.throws(() => gsx.projectJSON('\ud800', 'x-plain', { items: growing }), { message: 'items has 1027 entries, over 1024' });
+assert.throws(() => gsx.projectJSON('\ud800', 'missing', { items: growing }), { message: 'unknown target "missing"' });
+assert.throws(() => gsx.projectJSON('x'.repeat(262145), 'x-plain', { items: growing, title: 'x'.repeat(65537) }), {
+  message: 'items has 1027 entries, over 1024',
+});
+const oversized = Array(1024).fill(item).concat({ id: 42, format: 'image' });
+assert.throws(() => gsx.projectJSON('', 'missing', { items: oversized }), {
+  name: 'TypeError', message: 'facts.items id must be a well-formed string',
+});
+assert.throws(() => gsx.projectJSON(42, 'missing', { items: growing }), { name: 'TypeError', message: 'text must be a string' });
+const selection = (items) => gsx.projectJSON('::media{id="a"}', 'x-plain', { items }, [{ id: 'a' }]);
+assert.equal(selection([]), selection(new Set()));
+assert.notEqual(selection([]), selection(undefined));
+assert.equal(gsx.projectJSON('', 'x-plain', { items: [item] }), one);
 
 const patterns = ['', 'u', 'v'].map((flags) => new RegExp(gsx.MEDIA_ID_PATTERN, flags));
 
