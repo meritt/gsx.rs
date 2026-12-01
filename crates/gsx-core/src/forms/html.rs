@@ -1,4 +1,4 @@
-use super::{dropped, label, language, math_block, media, spelled, underlined, wrapper};
+use super::{label, language, math_block, media, spelled, underlined, wrapper};
 use crate::document::{Align, Kind, Node, Range};
 use crate::measure::{self, Field, Placement};
 use crate::project::{
@@ -82,14 +82,19 @@ pub(super) fn escape(text: &str) -> String {
 }
 
 fn formula(context: &mut Context, node: &Node, value: &str, tag: &str) {
-    if context.contains_cut(node) {
-        return context.leaf_with(node, value, dropped);
+    let cut = context.cut_at(node);
+    if cut.is_none_or(|cut| cut.after_atomic) {
+        let writer = context.writer();
+        writer.source(node.range);
+        writer.raw(&format!("<{tag}>"));
+        writer.verbatim(true);
+        writer.push(value);
+        writer.verbatim(false);
+        writer.raw(&format!("</{tag}>"));
     }
-    context.writer().raw(&format!("<{tag}>"));
-    context.writer().verbatim(true);
-    context.leaf(node, value);
-    context.writer().verbatim(false);
-    context.writer().raw(&format!("</{tag}>"));
+    if cut.is_some() {
+        context.leaf(node, "");
+    }
 }
 
 fn formatting(nodes: &[Node], decorated: bool) -> usize {

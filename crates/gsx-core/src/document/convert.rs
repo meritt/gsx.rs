@@ -234,22 +234,23 @@ fn next_byte(bytes: &[u8], byte: u8, from: usize, cache: &mut Option<(usize, Opt
     found
 }
 
-fn literal_end(raw: &str, index: usize, ahead: &mut Ahead) -> usize {
+fn next_literal(raw: &str, mut range: std::ops::Range<usize>, ahead: &mut Ahead) -> Option<(usize, usize)> {
     let bytes = raw.as_bytes();
-    match bytes[index] {
-        b'\\' if bytes.get(index + 1).is_some_and(u8::is_ascii_punctuation) => index + 2,
-        b'[' => {
-            let Some(label_end) = next_byte(bytes, b']', index + 1, &mut ahead.label) else {
-                return index;
-            };
-            if bytes.get(label_end + 1) != Some(&b'[') {
-                return index;
+    range.find_map(|at| {
+        let end = match bytes[at] {
+            b'\\' if bytes.get(at + 1).is_some_and(u8::is_ascii_punctuation) => at + 2,
+            b'[' => {
+                let label = next_byte(bytes, b']', at + 1, &mut ahead.label)?;
+                if bytes.get(label + 1) != Some(&b'[') {
+                    return None;
+                }
+                next_byte(bytes, b']', label + 2, &mut ahead.reference)? + 1
             }
-            next_byte(bytes, b']', label_end + 2, &mut ahead.reference).map_or(index, |at| at + 1)
-        }
-        marker @ (b'+' | b'=' | b'|') if bytes.get(index + 1) == Some(&marker) => index + 2,
-        _ => index,
-    }
+            marker @ (b'+' | b'=' | b'|') if bytes.get(at + 1) == Some(&marker) => at + 2,
+            _ => return None,
+        };
+        Some((at, end))
+    })
 }
 
 fn decoded_text(value: &str) -> String {
@@ -354,26 +355,13 @@ fn aligned_tokens(raw: &str, value: &str, tokens: &[Token]) -> Option<Vec<(usize
     (token_index == tokens.len()).then_some(result)
 }
 
-fn char_width(text: &str, index: usize) -> usize {
-    text[index..].chars().next().map_or(1, char::len_utf8)
-}
-
 fn text_nodes(start: usize, end: usize, value: &str, context: &Context) -> Vec<Node> {
     let raw = &context.text[start..end];
     let mut tokens = vec![];
     let mut ahead = Ahead::default();
     let mut index = 0;
-    while index < raw.len() {
-        let close = literal_end(raw, index, &mut ahead);
-        if close <= index {
-            index += char_width(raw, index);
-            continue;
-        }
-        tokens.push(Token {
-            start: index,
-            end: close,
-            alignment: decoded_literal_text(&unescaped(&raw[index..close])),
-        });
+    while let Some((start, close)) = next_literal(raw, index..raw.len(), &mut ahead) {
+        tokens.push(Token { start, end: close, alignment: decoded_literal_text(&unescaped(&raw[start..close])) });
         index = close;
     }
     if tokens.is_empty() {
@@ -475,33 +463,28 @@ fn literalized<'n>(items: Vec<Item<'n>>, context: &Context) -> Vec<Item<'n>> {
         let (node_start, node_end) = (item.start(), item.end());
         let mut merged = false;
         let mut at = node_start - base;
-        while at < node_end - base {
-            let end = literal_end(raw, at, &mut ahead) + base;
-            let next = (at + char_width(raw, at)).max(end - base);
+        while let Some((token_start, token_end)) = next_literal(raw, at..node_end - base, &mut ahead) {
+            at = token_end;
+            let end = base + token_end;
             if end <= node_end {
-                at = next;
                 continue;
             }
             let last = index + 1 + pending[index + 1..].partition_point(|item| item.end() < end);
             let Some(tail) = pending.get(last) else {
-                at = next;
                 continue;
             };
             if (tail.text().is_none() && tail.end() != end) || unfit.contains(&(last, end)) {
-                at = next;
                 continue;
             }
-            let start = at + base;
+            let start = token_start + base;
             let prefix = (start > node_start).then(|| fragment(context, &item, value, node_start, start));
             if matches!(prefix, Some(None)) {
-                at = next;
                 continue;
             }
             let suffix =
                 (tail.end() > end).then(|| fragment(context, tail, tail.text().unwrap_or_default(), end, tail.end()));
             if matches!(suffix, Some(None)) {
                 unfit.insert((last, end));
-                at = next;
                 continue;
             }
             if let Some(Some(prefix)) = prefix {
@@ -773,22 +756,23 @@ fn convert_children(parent: &tree::Node, context: &Context) -> Vec<Node> {
     if bounds_inline(parent.kind) {
         context.block.set(parent.end);
     }
-    let mut out = vec![];
-    let items =
-        pair_html(&parent.children, context.text).into_iter().map(|(child, end)| Item::Node(child, end)).collect();
-    for item in literalized(items, context) {
+    let children = &parent.children;
+    let direct =
+        children.len() < 2 || !children.iter().any(|child| matches!(child.kind, tree::Kind::Text | tree::Kind::Html));
+    let mut out = if direct { Vec::with_capacity(children.len()) } else { Vec::new() };
+    let mut convert = |item| {
         let (child, end) = match item {
             Item::Node(child, end) => (child, end),
             Item::Text(start, end, value) => {
                 for node in text_nodes(start, end, &value, context) {
                     append(parent.kind, &mut out, node, context.lines);
                 }
-                continue;
+                return;
             }
             Item::Literal(start, end, value) => {
                 let node = context.literal(start, end, Some(value));
                 append(parent.kind, &mut out, node, context.lines);
-                continue;
+                return;
             }
         };
         match convert_node(child, end, context) {
@@ -807,6 +791,16 @@ fn convert_children(parent: &tree::Node, context: &Context) -> Vec<Node> {
                 }
                 append(parent.kind, &mut out, node, context.lines);
             }
+        }
+    };
+    if direct {
+        for child in children {
+            convert(Item::Node(child, child.end));
+        }
+    } else {
+        let items = pair_html(children, context.text).into_iter().map(|(child, end)| Item::Node(child, end)).collect();
+        for item in literalized(items, context) {
+            convert(item);
         }
     }
     context.block.set(outer);

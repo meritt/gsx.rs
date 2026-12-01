@@ -1,6 +1,6 @@
 {
   "name": "@meritt/gsx-wasm",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "The gsx/1 markup language in WebAssembly: parsing, diagnostics and projections for social platforms",
   "keywords": [
     "gsx",
@@ -50,7 +50,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "^12.15.0",
+      "version": "^12.23.0",
       "onFail": "download"
     },
     "runtime": {

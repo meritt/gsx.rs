@@ -33,7 +33,7 @@ Use rustup and the versions in [`rust-toolchain.toml`](rust-toolchain.toml), [`.
 bindgen_version="$(cargo pkgid --locked -p wasm-bindgen | cut -d@ -f2)"
 cargo install wasm-bindgen-cli --version "=$bindgen_version" --locked --root target/tools
 
-rustup toolchain install nightly-2026-11-10 --profile minimal --component miri,rust-src
+rustup toolchain install nightly-2026-11-20 --profile minimal --component miri,rust-src
 ```
 
 `xtask` finds wasm-bindgen in `target/tools/bin`; `WASM_BINDGEN` and `WASM_OPT` override executable paths. CI installation steps are in [ci.yml](.github/workflows/ci.yml).
@@ -50,7 +50,7 @@ cargo deny --locked check
 cargo deny --locked --manifest-path fuzz/Cargo.toml check
 cargo test --workspace --locked
 cargo package -p gsx-core --locked
-cargo +nightly-2026-11-10 miri test -p gsx-ffi --lib --locked
+cargo +nightly-2026-11-20 miri test -p gsx-ffi --lib --locked
 actionlint
 zizmor --offline .github/workflows
 shellcheck .github/ci/*.sh
@@ -87,7 +87,7 @@ cargo xtask replay swift
 cargo xtask replay python
 ```
 
-Replay builds and installs packages as consumers, then compares raw parse, serialize and projection JSON with Rust byte for byte. Projection inputs run against every target with empty facts and a populated fact set covering placement, media, limits and threads. Generated size cases at and just over the `documentUnits` limit, including surrogate pairs and lone surrogates at the boundary, plus a lone surrogate well inside it, run parse, serialize and an `x-plain` projection, with empty facts and with a refused item ID. Generated limit cases set each limit fact, and all of them together, to 0, 1 and 4294967295 on every target with truncation, threads and story placement, so 32-bit Wasm arithmetic is compared with 64-bit Rust. Generated ceiling cases set each fact ceiling, at and one past its value, on every target and compare each binding's refusal message with Rust's. Media ID samples compare each binding's predicate answers and rule constants with Rust, and each consumer checks the media ID pattern against the predicate with its own regular expression engine. The full replay and Swift replay require macOS; npm and Python can run individually on Linux. `GSX_PYTHON` selects Python. npm replay enforces the 375000-byte `gzip -9` budget declared in [`xtask`](xtask/src/main.rs).
+Replay builds and installs packages as consumers, then compares raw parse, serialize and projection JSON with Rust byte for byte. Projection inputs run against every target with empty facts and a populated fact set covering placement, media, limits and threads. Replay also includes each target corpus call with its effective facts. A missing or null facts field inherits the header, and an explicit object replaces it. The installed TypeScript and Python consumers compare their `When` members with the wire schema. Generated size cases at and just over the `documentUnits` limit, including surrogate pairs and lone surrogates at the boundary, plus a lone surrogate well inside it, run parse, serialize and an `x-plain` projection, with empty facts and with a refused item ID. Generated limit cases set each limit fact, and all of them together, to 0, 1 and 4294967295 on every target with truncation, threads and story placement, so 32-bit Wasm arithmetic is compared with 64-bit Rust. Generated ceiling cases set each fact ceiling, at and one past its value, on every target and compare each binding's refusal message with Rust's. Media ID samples compare each binding's predicate answers and rule constants with Rust, and each consumer checks the media ID pattern against the predicate with its own regular expression engine. The full replay and Swift replay require macOS; npm and Python can run individually on Linux. `GSX_PYTHON` selects Python. npm replay enforces the 376000-byte `gzip -9` budget declared in [`xtask`](xtask/src/main.rs).
 
 ```bash
 cargo xtask bench
@@ -95,8 +95,8 @@ cargo xtask bench --wasm
 cargo test-scaling
 cargo bench -p gsx-core --bench instructions
 mkdir -p fuzz/corpus/parse fuzz/corpus/project
-cargo +nightly-2026-11-10 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/gsx.dict -max_len=4096
-cargo +nightly-2026-11-10 fuzz run project fuzz/corpus/project fuzz/seeds/project -- -dict=fuzz/gsx.dict -max_total_time=60
+cargo +nightly-2026-11-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/gsx.dict -max_len=4096
+cargo +nightly-2026-11-20 fuzz run project fuzz/corpus/project fuzz/seeds/project -- -dict=fuzz/gsx.dict -max_total_time=60
 ```
 
 Benchmarks write JSON and Markdown under `testdata/bench/baseline/`, identified by commit and runtime. Instruction counts need Valgrind and a `gungraun-runner` matching `Cargo.lock`. Weekly fuzzing runs each target for 15 minutes with `fuzz/Cargo.lock` locked. New inputs go to the ignored `fuzz/corpus/`. The tracked seeds in `fuzz/seeds/` and the dictionary `fuzz/gsx.dict` start the fuzzers on `::time` formats, math, media figures and groups, thread facts, long paragraphs, blank line runs and nested containers. Each project seed is a fact header in the `arbitrary` layout of the target's `Input` followed by a parse seed. Run `node fuzz/seeds.mjs` after changing `fuzz/seeds/parse/` or `Input`.
@@ -116,9 +116,9 @@ cargo xtask pin --check
 
 Setting `GSX_REPLAY_PYTHON` to a second interpreter runs installed wheel replay on both interpreters against the same archive. CI uses Python 3.14 on Linux and the image's default Python on macOS, and also replays with Python 3.10 on every wheel.
 
-npm replay uses an installed Google Chrome (`GSX_CHROME` overrides its executable) and serves only the smoke page and the installed ESM and Wasm on a temporary `127.0.0.1` port.
+npm replay uses an installed Google Chrome (`GSX_CHROME` overrides its executable) and serves only the smoke page and the installed ESM and Wasm on a temporary `127.0.0.1` port. Chrome runs with the system temporary directory because its singleton socket path has a platform length limit.
 
-Replay refreshes `target/staging/replay/<binding>/` for each selected binding. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. It defaults to `target/staging/replay/swift/`.
+Replay refreshes `target/staging/replay/<binding>/` for each selected binding and locks its working directory, so one replay runs at a time. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. It defaults to `target/staging/replay/swift/`.
 
 Reproducible archives use fixed entry order, times and modes. Builds remap the workspace, Cargo home and Rust sources to `/gsx`, `/cargo` and `/rustc/<commit>` so the XCFramework checksum is independent of checkout paths. The Wasm profile uses `opt-level = "s"` for workspace code and `"z"` for dependencies. Binaryen runs `-Os --one-caller-inline-max-function-size=120` to convergence and orders Wasm functions by name before stripping names to improve gzip compression. `wasm-opt` runs with `--low-memory-unused`, which assumes no load or store reaches the first KiB of linear memory. The stack occupies the first MiB below the data, and the depth limits keep it far above that range.
 

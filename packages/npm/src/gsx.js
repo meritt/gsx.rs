@@ -156,23 +156,32 @@ export const load = (() => {
     const idBytes = wasm.mediaIdMaxBytes();
 
     function call(run) {
+      if (!wasm) {
+        ({ wasm, memory } = instantiate());
+        bytes = new Uint8Array(0);
+      }
+
       try {
         return run();
       } catch (error) {
-        if (error instanceof WebAssembly.RuntimeError) {
-          ({ wasm, memory } = instantiate());
-          bytes = new Uint8Array(0);
-        }
+        if (error.name !== 'Error') wasm = undefined;
 
         throw error;
       }
     }
 
+    function input(size) {
+      const at = wasm.input(size);
+      bytes = new Uint8Array(memory.buffer, at, size);
+    }
+
     function pass(text) {
-      const capacity = text.length * 3;
-      const at = wasm.input(capacity);
-      if (bytes.buffer !== memory.buffer) bytes = new Uint8Array(memory.buffer);
-      return encoder.encodeInto(text, bytes.subarray(at, at + capacity)).written;
+      if (text.length > bytes.length) input(text.length);
+      const { read, written } = encoder.encodeInto(text, bytes);
+      if (read === text.length) return written;
+      const remaining = text.slice(read);
+      input(written + remaining.length * 3);
+      return written + encoder.encodeInto(remaining, bytes.subarray(written)).written;
     }
 
     function apply(text, operation, target, refusedCount = 0) {

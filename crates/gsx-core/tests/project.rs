@@ -632,6 +632,26 @@ fn empty_document_is_blocked_once() {
 }
 
 #[test]
+fn mastodon_counts_entities_in_the_content_warning_when_fitting_the_body() {
+    for (warning, maximum) in [("😀 https://example.com ", 15), ("😀 @bob@test ", 10)] {
+        let facts = Facts {
+            spoiler_text: Some(warning),
+            characters_reserved_per_url: Some(9),
+            max_characters: Some(maximum),
+            ..Facts::default()
+        };
+        let exact = run("mastodon-plain", "abc", &facts);
+        assert_eq!(text(&exact, FieldName::Text), "abc");
+        assert_eq!(exact.measurements[0].value, maximum as usize);
+        let fitted = run("mastodon-plain", "abcd", &facts);
+        assert_eq!(text(&fitted, FieldName::Text), "ab…");
+        assert_eq!(fitted.measurements[0].value, maximum as usize);
+        let change = fitted.changes.iter().find(|change| change.reason == "text_truncated").unwrap();
+        assert_eq!(source("abcd", change.range.unwrap()), "cd");
+    }
+}
+
+#[test]
 fn mastodon_limit_follows_instance_fact() {
     let facts = Facts { max_characters: Some(12), ..Facts::default() };
     let projection = run("mastodon-plain", "one two three four five", &facts);
@@ -921,6 +941,18 @@ fn bluesky_facets_use_byte_offsets_and_skip_literals() {
     let projection = run("bluesky-entities", "[\u{200B}](https://example.com) text", &Facts::default());
     assert_eq!(entities(&projection), []);
     assert_eq!(reasons(&projection), [(Class::Omitted, Feature::Link, "link_label_invisible")]);
+}
+
+#[test]
+fn entity_offsets_follow_each_targets_unit_after_an_emoji() {
+    let document = "😀[ab](https://example.com)";
+    let facts = Facts { entities_allowed: true, ..Facts::default() };
+    for (target, start) in [("bluesky-entities", 4), ("telegram-entities", 2)] {
+        let projection = run(target, document, &facts);
+        assert_eq!(text(&projection, FieldName::Text), "😀ab");
+        let link = entities(&projection).into_iter().find(|entity| entity.0 == Style::Link).unwrap();
+        assert_eq!(link, (Style::Link, start, start + 2, Some("https://example.com/")), "{target}");
+    }
 }
 
 #[test]
@@ -1854,6 +1886,41 @@ fn threads_counts_links_above_49864_units_and_reports_part0_range() {
         if change.reason == "link_limit_exceeded" && change.class == Class::Blocked {
             assert!(change.range.is_some(), "threaded blocked link_limit_exceeded must carry part range");
         }
+    }
+}
+
+#[test]
+fn extracted_title_preserves_media_and_body_link_positions() {
+    let markdown = "::media{id=\"a\"}\n\n> **Trip notes**\n\nVisit [site](https://example.com/x).";
+    let document = parse(markdown, &[Media { id: "a", cover: None }]).unwrap();
+    let photo = Facts { media: Some(MediaKind::Image), media_count: 1, ..Facts::default() };
+    for (name, facts, body) in
+        [("youtube-plain", Facts::default(), FieldName::Description), ("tiktok-plain", photo, FieldName::Text)]
+    {
+        let projection = project(&document, target(name).unwrap(), &facts);
+        assert_eq!(text(&projection, FieldName::Title), "Trip notes");
+        assert_eq!(projection.field(FieldName::Title).unwrap().links, []);
+        let body_field = projection.field(body).unwrap();
+        assert_eq!(body_field.text, "Visit site (https://example.com/x).");
+        assert_eq!(body_field.links, [Range { start: 12, end: 33 }]);
+        let changes: Vec<_> = projection
+            .changes
+            .iter()
+            .map(|change| {
+                let range = change.range.unwrap();
+                (change.field, change.reason, range.start, range.end)
+            })
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                (body, "media_attached", 0, 15),
+                (FieldName::Title, "first_line_became_title", 17, 33),
+                (FieldName::Title, "blockquote_as_text", 17, 33),
+                (FieldName::Title, "strong_unwrapped", 19, 33),
+                (body, "link_destination_as_text", 41, 70),
+            ]
+        );
     }
 }
 

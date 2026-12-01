@@ -58,9 +58,9 @@ jobs:
           bin="$RUNNER_TEMP/bin"
           mkdir "$bin"
           bash .github/ci/fetch.sh \
-            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz \
-            9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f "$RUNNER_TEMP/deny.tar.gz"
-          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$bin" --strip-components 1 cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.1/cargo-deny-0.22.1-x86_64-unknown-linux-musl.tar.gz \
+            13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d "$RUNNER_TEMP/deny.tar.gz"
+          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$bin" --strip-components 1 cargo-deny-0.22.1-x86_64-unknown-linux-musl/cargo-deny
           bash .github/ci/fetch.sh \
             https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
             551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$RUNNER_TEMP/gitleaks.tar.gz"
@@ -105,10 +105,10 @@ jobs:
           persist-credentials: false
 
       - name: Setup
-        run: rustup toolchain install nightly-2026-11-10 --no-self-update --profile minimal --component miri,rust-src
+        run: rustup toolchain install nightly-2026-11-20 --no-self-update --profile minimal --component miri,rust-src
 
       - name: Soundness
-        run: cargo +nightly-2026-11-10 miri test -p gsx-ffi --lib --locked
+        run: cargo +nightly-2026-11-20 miri test -p gsx-ffi --lib --locked
 
   scaling:
     name: Scaling
@@ -217,22 +217,22 @@ jobs:
         include:
           - platform: manylinux_2_28_x86_64
             runner: ubuntu-26.04
-            image: quay.io/pypa/manylinux_2_28_x86_64:2026.11.07-1@sha256:9555ba6c479fa69a2aa80ad1dc57154a60d562b19df159361d9379a02beb1e36
+            image: quay.io/pypa/manylinux_2_28_x86_64:2026.11.21-1@sha256:55a36963bc0504cdf004011001c1072306402f0b8b83be5a5eba7068f93eec53
             rustup: x86_64-unknown-linux-gnu
             rustup-sha256: b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
           - platform: manylinux_2_28_aarch64
             runner: ubuntu-26.04-arm
-            image: quay.io/pypa/manylinux_2_28_aarch64:2026.11.07-1@sha256:cb37f0d66c8a75abb93cf6085cad1f1427cd7208f0c0fc48359bb1eea9924f21
+            image: quay.io/pypa/manylinux_2_28_aarch64:2026.11.21-1@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246
             rustup: aarch64-unknown-linux-gnu
             rustup-sha256: 9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
           - platform: musllinux_1_2_x86_64
             runner: ubuntu-26.04
-            image: quay.io/pypa/musllinux_1_2_x86_64:2026.11.07-1@sha256:cf82db9d8dc8c5c2cb27f422208baf266ebc8ad70be4ab1bc79bcc8807a6432d
+            image: quay.io/pypa/musllinux_1_2_x86_64:2026.11.21-1@sha256:43f81b5440015302cd0b0671d3d05d1961a2a0995cb7ff3d1725ce62990498a8
             rustup: x86_64-unknown-linux-musl
             rustup-sha256: 1552169aba2836777136ccff7a381e95c17233b5d8250cd5e10ae3cb971bfcfc
           - platform: musllinux_1_2_aarch64
             runner: ubuntu-26.04-arm
-            image: quay.io/pypa/musllinux_1_2_aarch64:2026.11.07-1@sha256:6cdf1dca55fa6fb1e689e7516e465b51eed1f822167386d61102116c49235d6f
+            image: quay.io/pypa/musllinux_1_2_aarch64:2026.11.21-1@sha256:83734eadb0172f639c75221229f42298568e63ea74e6d827ee3f91fb3a17e5b3
             rustup: aarch64-unknown-linux-musl
             rustup-sha256: 956deacdc27ab82ae7ac821d5d3e9e95e4795d476d17efe99743bb8531ca1031
     runs-on: ${{ matrix.runner }}

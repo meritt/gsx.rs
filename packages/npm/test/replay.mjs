@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, readFileSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { ParseError, VersionError, load } from '@meritt/gsx-wasm';
 
 const [out, ...files] = process.argv.slice(2);
@@ -10,7 +11,6 @@ if (!out || files.length === 0) {
 }
 
 const gsx = await load();
-const lines = [];
 const names = gsx.targets().map(({ name }) => name);
 
 if (ParseError !== gsx.ParseError || VersionError !== gsx.VersionError) {
@@ -150,17 +150,32 @@ function mediaRule({ mediaRule, mediaId }) {
   return JSON.stringify(valid);
 }
 
-for (const file of files) {
-  const cases = readFileSync(file, 'utf8').split('\n').slice(1).filter(Boolean).map(JSON.parse);
+async function* records() {
+  for (const file of files) {
+    let header = true;
+    let pending = '';
+    for await (const chunk of createReadStream(file, { encoding: 'utf8' })) {
+      const lines = chunk.split('\n');
+      lines[0] = pending + lines[0];
+      pending = lines.pop();
+      for (const line of lines) {
+        if (header) header = false;
+        else if (line) yield JSON.parse(line);
+      }
+    }
+    if (!header && pending) yield JSON.parse(pending);
+  }
+}
 
-  for (const record of cases) {
+async function* replay() {
+  for await (const record of records()) {
     if (record.targets) {
-      lines.push(JSON.stringify({ targets: gsx.targets() }));
+      yield JSON.stringify({ targets: gsx.targets() }) + '\n';
       continue;
     }
 
     if ('mediaRule' in record || 'mediaId' in record) {
-      lines.push(mediaRule(record));
+      yield mediaRule(record) + '\n';
       continue;
     }
 
@@ -171,7 +186,7 @@ for (const file of files) {
       json = target ? gsx.projectJSON(markdown, target, facts, media) : gsx.parseJSON(markdown, media);
     } catch (error) {
       if (!target) throw error;
-      lines.push(JSON.stringify({ refused: error.message }));
+      yield JSON.stringify({ refused: error.message }) + '\n';
       continue;
     }
 
@@ -192,7 +207,7 @@ for (const file of files) {
       if (!(error instanceof gsx.ParseError) || error.code !== wire.error?.code) throw error;
     }
 
-    lines.push(json);
+    yield json + '\n';
 
     if (!target) {
       const serialized = gsx.serializeJSON(markdown, media);
@@ -204,9 +219,9 @@ for (const file of files) {
         if (!(error instanceof gsx.ParseError) || error.code !== wire.error?.code) throw error;
       }
 
-      lines.push(serialized);
+      yield serialized + '\n';
     }
   }
 }
 
-writeFileSync(out, `${lines.join('\n')}\n`);
+await pipeline(replay(), createWriteStream(out));

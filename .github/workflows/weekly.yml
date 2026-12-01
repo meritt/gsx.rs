@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup
-        run: rustup toolchain install nightly-2026-11-10 --no-self-update --profile minimal
+        run: rustup toolchain install nightly-2026-11-20 --no-self-update --profile minimal
 
       - name: Install
         run: |
@@ -46,12 +46,12 @@ jobs:
             b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c "$RUNNER_TEMP/fuzz.tar.gz"
           tar -xzf "$RUNNER_TEMP/fuzz.tar.gz" -C "$bin"
           echo "$bin" >> "$GITHUB_PATH"
-          cargo +nightly-2026-11-10 fetch --locked --manifest-path fuzz/Cargo.toml
+          cargo +nightly-2026-11-20 fetch --locked --manifest-path fuzz/Cargo.toml
 
       - name: Fuzz
         run: |
           mkdir -p "fuzz/corpus/$TARGET"
-          cargo +nightly-2026-11-10 fuzz run --target x86_64-unknown-linux-gnu "$TARGET" "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
+          cargo +nightly-2026-11-20 fuzz run --target x86_64-unknown-linux-gnu "$TARGET" "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
             -dict=fuzz/gsx.dict -max_len=4096 -max_total_time=900
 
       - name: Upload
@@ -83,9 +83,9 @@ jobs:
           bin="$RUNNER_TEMP/bin"
           mkdir "$bin"
           bash .github/ci/fetch.sh \
-            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz \
-            9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f "$RUNNER_TEMP/deny.tar.gz"
-          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$bin" --strip-components 1 cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.1/cargo-deny-0.22.1-x86_64-unknown-linux-musl.tar.gz \
+            13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d "$RUNNER_TEMP/deny.tar.gz"
+          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$bin" --strip-components 1 cargo-deny-0.22.1-x86_64-unknown-linux-musl/cargo-deny
           echo "$bin" >> "$GITHUB_PATH"
 
       - name: Audit

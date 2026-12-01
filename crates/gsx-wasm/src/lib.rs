@@ -232,8 +232,10 @@ mod tests {
         let mut buffer = vec![];
         assert!(grow(&mut buffer, 16.0).is_some());
         assert_eq!(buffer.len(), 16);
+        buffer.fill(7);
         assert!(grow(&mut buffer, 786_432.0).is_some());
         assert_eq!(buffer.len(), 786_432);
+        assert_eq!(buffer[..16], [7; 16]);
         for capacity in [786_433.0, 2f64.powi(32) + 16.0, f64::MAX, f64::INFINITY, f64::NAN, -1.0] {
             assert_eq!(grow(&mut buffer, capacity), None, "{capacity}");
             assert_eq!(buffer.len(), 786_432);

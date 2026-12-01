@@ -1,0 +1,970 @@
+{
+  "reference": {
+    "implementation": "gsx-wasm",
+    "commit": "2d6a64f2bc378a2508efba46a04c23ace7ecb39a",
+    "dirty": false
+  },
+  "environment": {
+    "node": "v26.13.1",
+    "platform": "darwin 27.2.0 arm64",
+    "cpu": "Apple M1 Pro",
+    "date": "2026-12-01T20:39:28.954Z"
+  },
+  "budgetMs": 500,
+  "wasm": {
+    "bytes": 930063,
+    "gzip9Bytes": 375197
+  },
+  "cold": {
+    "importMs": {
+      "median": 4.096,
+      "p95": 4.329,
+      "min": 3.64,
+      "samples": 5
+    },
+    "firstParseMs": {
+      "median": 5.079,
+      "p95": 5.108,
+      "min": 4.562,
+      "samples": 5
+    }
+  },
+  "results": [
+    {
+      "id": "typical",
+      "group": "typical",
+      "documents": 91,
+      "units": 112952,
+      "outcome": "accepted",
+      "parse": {
+        "median": 3.207,
+        "p95": 4.071,
+        "min": 3.085,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 75232,
+        "deltaKiB": 10416
+      }
+    },
+    {
+      "id": "long-4k",
+      "group": "long",
+      "documents": 1,
+      "units": 3857,
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.076,
+        "p95": 1.229,
+        "min": 1.032,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 76208,
+        "deltaKiB": 11440
+      }
+    },
+    {
+      "id": "long-32k",
+      "group": "long",
+      "documents": 1,
+      "units": 32509,
+      "outcome": "accepted",
+      "parse": {
+        "median": 8.389,
+        "p95": 8.974,
+        "min": 8.131,
+        "samples": 60
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 84752,
+        "deltaKiB": 20000
+      }
+    },
+    {
+      "id": "long-128k",
+      "group": "long",
+      "documents": 1,
+      "units": 130587,
+      "outcome": "accepted",
+      "parse": {
+        "median": 33.119,
+        "p95": 36.696,
+        "min": 32.434,
+        "samples": 15
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 106000,
+        "deltaKiB": 41184
+      }
+    },
+    {
+      "id": "prose-128k",
+      "group": "long",
+      "documents": 1,
+      "units": 131057,
+      "outcome": "accepted",
+      "parse": {
+        "median": 3.339,
+        "p95": 3.489,
+        "min": 3.309,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 75488,
+        "deltaKiB": 10320
+      }
+    },
+    {
+      "id": "prose-256k",
+      "group": "long",
+      "documents": 1,
+      "units": 262114,
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.636,
+        "p95": 7.777,
+        "min": 7.591,
+        "samples": 66
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 79104,
+        "deltaKiB": 14208
+      }
+    },
+    {
+      "id": "units",
+      "group": "budget",
+      "documents": 1,
+      "units": 262144,
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.502,
+        "p95": 2.575,
+        "min": 2.489,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 73760,
+        "deltaKiB": 9152
+      }
+    },
+    {
+      "id": "inline-depth",
+      "group": "budget",
+      "documents": 1,
+      "units": 67000,
+      "outcome": "accepted",
+      "parse": {
+        "median": 23.667,
+        "p95": 26.172,
+        "min": 23.149,
+        "samples": 22
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 98560,
+        "deltaKiB": 33776
+      }
+    },
+    {
+      "id": "lines-text",
+      "group": "budget",
+      "documents": 1,
+      "units": 32766,
+      "outcome": "accepted",
+      "parse": {
+        "median": 19.802,
+        "p95": 19.916,
+        "min": 19.748,
+        "samples": 26
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 85648,
+        "deltaKiB": 20960
+      }
+    },
+    {
+      "id": "lines-blank",
+      "group": "budget",
+      "documents": 1,
+      "units": 24573,
+      "outcome": "accepted",
+      "parse": {
+        "median": 20.726,
+        "p95": 21.349,
+        "min": 20.325,
+        "samples": 25
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 91696,
+        "deltaKiB": 26864
+      }
+    },
+    {
+      "id": "lines-heading",
+      "group": "budget",
+      "documents": 1,
+      "units": 65532,
+      "outcome": "accepted",
+      "parse": {
+        "median": 34.286,
+        "p95": 38.224,
+        "min": 34.085,
+        "samples": 15
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 112256,
+        "deltaKiB": 47744
+      }
+    },
+    {
+      "id": "hard-breaks",
+      "group": "budget",
+      "documents": 1,
+      "units": 4093,
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.139,
+        "p95": 2.237,
+        "min": 2.126,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 76432,
+        "deltaKiB": 11744
+      }
+    },
+    {
+      "id": "emphasis-delimiters",
+      "group": "budget",
+      "documents": 1,
+      "units": 129086,
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.045,
+        "p95": 10.446,
+        "min": 9.994,
+        "samples": 50
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 76016,
+        "deltaKiB": 11456
+      }
+    },
+    {
+      "id": "label-starts",
+      "group": "budget",
+      "documents": 1,
+      "units": 120020,
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.913,
+        "p95": 10.966,
+        "min": 10.884,
+        "samples": 46
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 78608,
+        "deltaKiB": 13872
+      }
+    },
+    {
+      "id": "escapes",
+      "group": "budget",
+      "documents": 1,
+      "units": 12285,
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.672,
+        "p95": 5.991,
+        "min": 5.505,
+        "samples": 88
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 82752,
+        "deltaKiB": 18032
+      }
+    },
+    {
+      "id": "list-items",
+      "group": "budget",
+      "documents": 1,
+      "units": 32764,
+      "outcome": "accepted",
+      "parse": {
+        "median": 34.464,
+        "p95": 35.087,
+        "min": 34.27,
+        "samples": 15
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 105456,
+        "deltaKiB": 40672
+      }
+    },
+    {
+      "id": "container-depth",
+      "group": "budget",
+      "documents": 1,
+      "units": 128000,
+      "outcome": "accepted",
+      "parse": {
+        "median": 30.122,
+        "p95": 34.119,
+        "min": 29.207,
+        "samples": 17
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 119536,
+        "deltaKiB": 54752
+      }
+    },
+    {
+      "id": "table-cells",
+      "group": "budget",
+      "documents": 1,
+      "units": 27024,
+      "outcome": "accepted",
+      "parse": {
+        "median": 12.857,
+        "p95": 13.53,
+        "min": 12.753,
+        "samples": 39
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 92528,
+        "deltaKiB": 27744
+      }
+    },
+    {
+      "id": "paired-highlight",
+      "group": "budget",
+      "documents": 1,
+      "units": 6138,
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.408,
+        "p95": 2.529,
+        "min": 2.355,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 80192,
+        "deltaKiB": 15024
+      }
+    },
+    {
+      "id": "paired-spoiler",
+      "group": "budget",
+      "documents": 1,
+      "units": 6138,
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.413,
+        "p95": 2.543,
+        "min": 2.359,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 80240,
+        "deltaKiB": 15664
+      }
+    },
+    {
+      "id": "math-literals",
+      "group": "budget",
+      "documents": 1,
+      "units": 6138,
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.044,
+        "p95": 1.094,
+        "min": 1.025,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 76880,
+        "deltaKiB": 11984
+      }
+    },
+    {
+      "id": "label-ends",
+      "group": "budget",
+      "documents": 1,
+      "units": 512,
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.013,
+        "p95": 0.015,
+        "min": 0.012,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 65728,
+        "deltaKiB": 1088
+      }
+    },
+    {
+      "id": "escaped-code-ticks",
+      "group": "budget",
+      "documents": 1,
+      "units": 16384,
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.571,
+        "p95": 6.987,
+        "min": 6.421,
+        "samples": 76
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 83296,
+        "deltaKiB": 18608
+      }
+    },
+    {
+      "id": "quote-paragraphs",
+      "group": "budget",
+      "documents": 1,
+      "units": 40955,
+      "outcome": "accepted",
+      "parse": {
+        "median": 30.064,
+        "p95": 33.072,
+        "min": 29.884,
+        "samples": 17
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 106752,
+        "deltaKiB": 41984
+      }
+    },
+    {
+      "id": "setext-headings",
+      "group": "budget",
+      "documents": 1,
+      "units": 32764,
+      "outcome": "accepted",
+      "parse": {
+        "median": 30.317,
+        "p95": 31.764,
+        "min": 29.945,
+        "samples": 17
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 92480,
+        "deltaKiB": 27600
+      }
+    },
+    {
+      "id": "nested-list-items",
+      "group": "budget",
+      "documents": 1,
+      "units": 40960,
+      "outcome": "accepted",
+      "parse": {
+        "median": 39.998,
+        "p95": 42.648,
+        "min": 39.322,
+        "samples": 13
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 106304,
+        "deltaKiB": 41696
+      }
+    },
+    {
+      "id": "html-block-opens",
+      "group": "budget",
+      "documents": 1,
+      "units": 40955,
+      "outcome": "accepted",
+      "parse": {
+        "median": 13.882,
+        "p95": 14.066,
+        "min": 13.685,
+        "samples": 37
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 86176,
+        "deltaKiB": 21056
+      }
+    },
+    {
+      "id": "media-directive-line",
+      "group": "budget",
+      "documents": 1,
+      "units": 262140,
+      "outcome": "accepted",
+      "parse": {
+        "median": 25.017,
+        "p95": 28.692,
+        "min": 24.615,
+        "samples": 20
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 112624,
+        "deltaKiB": 47760
+      }
+    },
+    {
+      "id": "time-label-opens",
+      "group": "budget",
+      "documents": 1,
+      "units": 262144,
+      "outcome": "accepted",
+      "parse": {
+        "median": 27.148,
+        "p95": 27.965,
+        "min": 26.834,
+        "samples": 19
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 89872,
+        "deltaKiB": 25008
+      }
+    },
+    {
+      "id": "definition-references",
+      "group": "budget",
+      "documents": 1,
+      "units": 260933,
+      "outcome": "accepted",
+      "parse": {
+        "median": 105.993,
+        "p95": 108.734,
+        "min": 105.038,
+        "samples": 5
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 132528,
+        "deltaKiB": 67808
+      }
+    },
+    {
+      "id": "footnote-references",
+      "group": "budget",
+      "documents": 1,
+      "units": 261305,
+      "outcome": "accepted",
+      "parse": {
+        "median": 90.799,
+        "p95": 91.773,
+        "min": 90.347,
+        "samples": 6
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 135408,
+        "deltaKiB": 70640
+      }
+    },
+    {
+      "id": "label-normalization",
+      "group": "budget",
+      "documents": 1,
+      "units": 262110,
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.759,
+        "p95": 2.842,
+        "min": 2.655,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 75072,
+        "deltaKiB": 10304
+      }
+    },
+    {
+      "id": "html-comment-opens",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 65538,
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.56,
+        "p95": 7.94,
+        "min": 7.397,
+        "samples": 66
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 78304,
+        "deltaKiB": 13376
+      }
+    },
+    {
+      "id": "html-instruction-opens",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 65535,
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.923,
+        "p95": 7.099,
+        "min": 6.734,
+        "samples": 73
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 74960,
+        "deltaKiB": 10112
+      }
+    },
+    {
+      "id": "html-comment-tags",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 65540,
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.355,
+        "p95": 6.534,
+        "min": 6.223,
+        "samples": 79
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 74992,
+        "deltaKiB": 10288
+      }
+    },
+    {
+      "id": "code-tick-ramp",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 125750,
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.867,
+        "p95": 6.997,
+        "min": 6.659,
+        "samples": 73
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 72656,
+        "deltaKiB": 7872
+      }
+    },
+    {
+      "id": "http-run",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 131072,
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.705,
+        "p95": 4.847,
+        "min": 4.602,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 76208,
+        "deltaKiB": 11360
+      }
+    },
+    {
+      "id": "scheme-separator-run",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 98304,
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.796,
+        "p95": 5.988,
+        "min": 5.592,
+        "samples": 87
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 75808,
+        "deltaKiB": 10928
+      }
+    },
+    {
+      "id": "www-run",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 131072,
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.682,
+        "p95": 4.889,
+        "min": 4.515,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 70480,
+        "deltaKiB": 5184
+      }
+    },
+    {
+      "id": "autolink-trail-path",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 262012,
+      "outcome": "accepted",
+      "parse": {
+        "median": 15.147,
+        "p95": 15.631,
+        "min": 14.983,
+        "samples": 33
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 71776,
+        "deltaKiB": 6864
+      }
+    },
+    {
+      "id": "autolink-trail-domain",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 262006,
+      "outcome": "accepted",
+      "parse": {
+        "median": 15.124,
+        "p95": 15.325,
+        "min": 14.906,
+        "samples": 34
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 71360,
+        "deltaKiB": 6864
+      }
+    },
+    {
+      "id": "rich-captions",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 261401,
+      "outcome": "accepted",
+      "parse": {
+        "median": 22.03,
+        "p95": 22.726,
+        "min": 21.644,
+        "samples": 23
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 97024,
+        "deltaKiB": 31744
+      }
+    },
+    {
+      "id": "bluesky-parens",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 262015,
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.414,
+        "p95": 2.559,
+        "min": 2.328,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 73984,
+        "deltaKiB": 9216
+      }
+    },
+    {
+      "id": "entity-cap",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 261452,
+      "outcome": "accepted",
+      "parse": {
+        "median": 196.989,
+        "p95": 217.737,
+        "min": 196.986,
+        "samples": 3
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 188656,
+        "deltaKiB": 124144
+      }
+    },
+    {
+      "id": "bluesky-tags",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 262000,
+      "outcome": "accepted",
+      "parse": {
+        "median": 16.132,
+        "p95": 16.491,
+        "min": 15.81,
+        "samples": 32
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 93760,
+        "deltaKiB": 28976
+      }
+    },
+    {
+      "id": "bluesky-mentions",
+      "group": "unbounded",
+      "documents": 1,
+      "units": 261993,
+      "outcome": "accepted",
+      "parse": {
+        "median": 14.273,
+        "p95": 14.653,
+        "min": 13.972,
+        "samples": 36
+      },
+      "memory": {
+        "outcome": "accepted",
+        "maxRssKiB": 93136,
+        "deltaKiB": 28448
+      }
+    },
+    {
+      "id": "reject-lines",
+      "group": "reject",
+      "documents": 1,
+      "units": 131072,
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.55,
+        "p95": 0.612,
+        "min": 0.549,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "maxRssKiB": 69584,
+        "deltaKiB": 4848
+      }
+    },
+    {
+      "id": "reject-empty-items",
+      "group": "reject",
+      "documents": 1,
+      "units": 87380,
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.373,
+        "p95": 0.42,
+        "min": 0.372,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "maxRssKiB": 69408,
+        "deltaKiB": 4528
+      }
+    },
+    {
+      "id": "reject-delimiters",
+      "group": "reject",
+      "documents": 1,
+      "units": 120000,
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.821,
+        "p95": 0.896,
+        "min": 0.812,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "maxRssKiB": 69568,
+        "deltaKiB": 4720
+      }
+    },
+    {
+      "id": "reject-label-ends",
+      "group": "reject",
+      "documents": 1,
+      "units": 514,
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.01,
+        "p95": 0.013,
+        "min": 0.01,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "maxRssKiB": 66128,
+        "deltaKiB": 720
+      }
+    },
+    {
+      "id": "reject-units",
+      "group": "reject",
+      "documents": 1,
+      "units": 262146,
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.006,
+        "p95": 0.013,
+        "min": 0.006,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "maxRssKiB": 66000,
+        "deltaKiB": 1008
+      }
+    },
+    {
+      "id": "reject-inline-depth",
+      "group": "reject",
+      "documents": 1,
+      "units": 69,
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.013,
+        "p95": 0.015,
+        "min": 0.013,
+        "samples": 100
+      },
+      "memory": {
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "maxRssKiB": 65840,
+        "deltaKiB": 864
+      }
+    }
+  ]
+}

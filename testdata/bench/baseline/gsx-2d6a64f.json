@@ -1,0 +1,3140 @@
+{
+  "environment": {
+    "cpu": "Apple M1 Pro",
+    "date": "2026-12-01T20:54:20Z",
+    "platform": "macos 27.2.0 aarch64",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "memory": "Peak live requested bytes above the start of each operation. Successful allocations and reallocations count as one call each. Reallocations change the live total by their size difference.",
+  "reference": {
+    "commit": "2d6a64f2bc378a2508efba46a04c23ace7ecb39a",
+    "dirty": false,
+    "implementation": "gsx-native"
+  },
+  "results": [
+    {
+      "documents": 91,
+      "group": "typical",
+      "id": "typical",
+      "memory": {
+        "allocations": 6892,
+        "deltaKiB": 78.177,
+        "peakRequestedBytes": 80053
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.382,
+        "min": 1.356,
+        "p95": 1.451,
+        "samples": 100
+      },
+      "units": 112952
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-4k",
+      "memory": {
+        "allocations": 3731,
+        "deltaKiB": 277.771,
+        "outcome": "accepted",
+        "peakRequestedBytes": 284437
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.349,
+        "min": 0.342,
+        "p95": 0.363,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 0.154,
+          "memory": {
+            "allocations": 595,
+            "deltaKiB": 83.839,
+            "peakRequestedBytes": 85851
+          },
+          "min": 0.153,
+          "p95": 0.156,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 0.196,
+          "memory": {
+            "allocations": 360,
+            "deltaKiB": 64.787,
+            "peakRequestedBytes": 66342
+          },
+          "min": 0.19,
+          "p95": 0.25,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": false,
+          "median": 0.036,
+          "memory": {
+            "allocations": 552,
+            "deltaKiB": 22.7,
+            "peakRequestedBytes": 23245
+          },
+          "min": 0.036,
+          "p95": 0.038,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.306,
+          "memory": {
+            "allocations": 3925,
+            "deltaKiB": 146.535,
+            "peakRequestedBytes": 150052
+          },
+          "min": 0.299,
+          "p95": 0.315,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 0.117,
+          "memory": {
+            "allocations": 1884,
+            "deltaKiB": 31.087,
+            "peakRequestedBytes": 31833
+          },
+          "min": 0.114,
+          "p95": 0.18,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": false,
+          "median": 0.017,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.016,
+          "p95": 0.017,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.267,
+          "memory": {
+            "allocations": 1659,
+            "deltaKiB": 170.624,
+            "peakRequestedBytes": 174719
+          },
+          "min": 0.266,
+          "p95": 0.272,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": false,
+          "median": 0.02,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.02,
+          "p95": 0.02,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.174,
+          "memory": {
+            "allocations": 741,
+            "deltaKiB": 90.238,
+            "peakRequestedBytes": 92404
+          },
+          "min": 0.17,
+          "p95": 0.184,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 0.233,
+          "memory": {
+            "allocations": 825,
+            "deltaKiB": 69.883,
+            "peakRequestedBytes": 71560
+          },
+          "min": 0.228,
+          "p95": 0.458,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": false,
+          "median": 0.031,
+          "memory": {
+            "allocations": 312,
+            "deltaKiB": 26.375,
+            "peakRequestedBytes": 27008
+          },
+          "min": 0.031,
+          "p95": 0.032,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 0.039,
+          "memory": {
+            "allocations": 322,
+            "deltaKiB": 32.431,
+            "peakRequestedBytes": 33209
+          },
+          "min": 0.038,
+          "p95": 0.039,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": false,
+          "median": 0.04,
+          "memory": {
+            "allocations": 632,
+            "deltaKiB": 21.916,
+            "peakRequestedBytes": 22442
+          },
+          "min": 0.039,
+          "p95": 0.041,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": false,
+          "median": 0.038,
+          "memory": {
+            "allocations": 630,
+            "deltaKiB": 16.477,
+            "peakRequestedBytes": 16872
+          },
+          "min": 0.038,
+          "p95": 0.04,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 0.042,
+          "memory": {
+            "allocations": 639,
+            "deltaKiB": 22.8,
+            "peakRequestedBytes": 23347
+          },
+          "min": 0.042,
+          "p95": 0.043,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.019,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.019,
+          "p95": 0.019,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.051,
+          "memory": {
+            "allocations": 317,
+            "deltaKiB": 78.137,
+            "peakRequestedBytes": 80012
+          },
+          "min": 0.051,
+          "p95": 0.052,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": false,
+          "median": 0.04,
+          "memory": {
+            "allocations": 384,
+            "deltaKiB": 21.111,
+            "peakRequestedBytes": 21618
+          },
+          "min": 0.04,
+          "p95": 0.043,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": false,
+          "median": 0.05,
+          "memory": {
+            "allocations": 506,
+            "deltaKiB": 19.158,
+            "peakRequestedBytes": 19618
+          },
+          "min": 0.049,
+          "p95": 0.052,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 0.05,
+          "memory": {
+            "allocations": 394,
+            "deltaKiB": 25.163,
+            "peakRequestedBytes": 25767
+          },
+          "min": 0.049,
+          "p95": 0.053,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 0.225,
+          "memory": {
+            "allocations": 833,
+            "deltaKiB": 88.102,
+            "peakRequestedBytes": 90216
+          },
+          "min": 0.224,
+          "p95": 0.228,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 0.221,
+          "memory": {
+            "allocations": 300,
+            "deltaKiB": 61.662,
+            "peakRequestedBytes": 63142
+          },
+          "min": 0.218,
+          "p95": 0.226,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.017,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.017,
+          "p95": 0.017,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": false,
+          "median": 0.02,
+          "memory": {
+            "allocations": 116,
+            "deltaKiB": 30.868,
+            "peakRequestedBytes": 31609
+          },
+          "min": 0.02,
+          "p95": 0.022,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.016,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.016,
+          "p95": 0.017,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 0.099,
+          "memory": {
+            "allocations": 301,
+            "deltaKiB": 73.503,
+            "peakRequestedBytes": 75267
+          },
+          "min": 0.092,
+          "p95": 0.112,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 0.22,
+          "memory": {
+            "allocations": 470,
+            "deltaKiB": 55.037,
+            "peakRequestedBytes": 56358
+          },
+          "min": 0.218,
+          "p95": 0.226,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": false,
+          "median": 0.021,
+          "memory": {
+            "allocations": 122,
+            "deltaKiB": 30.868,
+            "peakRequestedBytes": 31609
+          },
+          "min": 0.021,
+          "p95": 0.022,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 0.346,
+        "halfMs": 0.15,
+        "halfOutcome": "accepted",
+        "halfUnits": 1653
+      },
+      "serialize": {
+        "bytes": 5591,
+        "median": 0.655,
+        "memory": {
+          "allocations": 9345,
+          "deltaKiB": 286.923,
+          "peakRequestedBytes": 293809
+        },
+        "min": 0.65,
+        "p95": 0.665,
+        "samples": 100
+      },
+      "units": 3857
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-32k",
+      "memory": {
+        "allocations": 30457,
+        "deltaKiB": 2354.787,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2411302
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.903,
+        "min": 2.88,
+        "p95": 3.072,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 0.716,
+          "memory": {
+            "allocations": 1253,
+            "deltaKiB": 462.377,
+            "peakRequestedBytes": 473474
+          },
+          "min": 0.708,
+          "p95": 0.743,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 1.581,
+          "memory": {
+            "allocations": 2157,
+            "deltaKiB": 518.342,
+            "peakRequestedBytes": 530782
+          },
+          "min": 1.566,
+          "p95": 1.651,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.699,
+          "memory": {
+            "allocations": 6178,
+            "deltaKiB": 552.813,
+            "peakRequestedBytes": 566080
+          },
+          "min": 0.692,
+          "p95": 0.711,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.655,
+          "memory": {
+            "allocations": 7280,
+            "deltaKiB": 440.563,
+            "peakRequestedBytes": 451136
+          },
+          "min": 0.643,
+          "p95": 0.673,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 0.927,
+          "memory": {
+            "allocations": 15502,
+            "deltaKiB": 211.263,
+            "peakRequestedBytes": 216333
+          },
+          "min": 0.917,
+          "p95": 0.953,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": false,
+          "median": 0.13,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.128,
+          "p95": 0.134,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.529,
+          "memory": {
+            "allocations": 2135,
+            "deltaKiB": 501.451,
+            "peakRequestedBytes": 513486
+          },
+          "min": 0.52,
+          "p95": 0.539,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.641,
+          "memory": {
+            "allocations": 2269,
+            "deltaKiB": 635.016,
+            "peakRequestedBytes": 650256
+          },
+          "min": 0.629,
+          "p95": 0.664,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.65,
+          "memory": {
+            "allocations": 1962,
+            "deltaKiB": 443.07,
+            "peakRequestedBytes": 453704
+          },
+          "min": 0.647,
+          "p95": 0.673,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 1.959,
+          "memory": {
+            "allocations": 6643,
+            "deltaKiB": 565.602,
+            "peakRequestedBytes": 579176
+          },
+          "min": 1.95,
+          "p95": 2.033,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.784,
+          "memory": {
+            "allocations": 5563,
+            "deltaKiB": 601.344,
+            "peakRequestedBytes": 615776
+          },
+          "min": 0.78,
+          "p95": 0.823,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 0.882,
+          "memory": {
+            "allocations": 10477,
+            "deltaKiB": 269.966,
+            "peakRequestedBytes": 276445
+          },
+          "min": 0.869,
+          "p95": 0.907,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 1.953,
+          "memory": {
+            "allocations": 23328,
+            "deltaKiB": 1152.04,
+            "peakRequestedBytes": 1179689
+          },
+          "min": 1.946,
+          "p95": 2.024,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 1.903,
+          "memory": {
+            "allocations": 23326,
+            "deltaKiB": 1152.04,
+            "peakRequestedBytes": 1179689
+          },
+          "min": 1.888,
+          "p95": 1.949,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 1.014,
+          "memory": {
+            "allocations": 17387,
+            "deltaKiB": 218.572,
+            "peakRequestedBytes": 223818
+          },
+          "min": 0.999,
+          "p95": 1.041,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.15,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.148,
+          "p95": 0.156,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.254,
+          "memory": {
+            "allocations": 804,
+            "deltaKiB": 438.758,
+            "peakRequestedBytes": 449288
+          },
+          "min": 0.252,
+          "p95": 0.265,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 1.128,
+          "memory": {
+            "allocations": 8070,
+            "deltaKiB": 563.633,
+            "peakRequestedBytes": 577160
+          },
+          "min": 1.116,
+          "p95": 1.144,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": false,
+          "median": 0.397,
+          "memory": {
+            "allocations": 4051,
+            "deltaKiB": 151.344,
+            "peakRequestedBytes": 154976
+          },
+          "min": 0.392,
+          "p95": 0.403,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 1.18,
+          "memory": {
+            "allocations": 12920,
+            "deltaKiB": 234.222,
+            "peakRequestedBytes": 239843
+          },
+          "min": 1.161,
+          "p95": 1.211,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 0.718,
+          "memory": {
+            "allocations": 1335,
+            "deltaKiB": 450.078,
+            "peakRequestedBytes": 460880
+          },
+          "min": 0.716,
+          "p95": 0.73,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 1.899,
+          "memory": {
+            "allocations": 1808,
+            "deltaKiB": 489.115,
+            "peakRequestedBytes": 500854
+          },
+          "min": 1.855,
+          "p95": 1.942,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.133,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.129,
+          "p95": 0.136,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 0.5,
+          "memory": {
+            "allocations": 1467,
+            "deltaKiB": 642.112,
+            "peakRequestedBytes": 657523
+          },
+          "min": 0.498,
+          "p95": 0.503,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.13,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.128,
+          "p95": 0.132,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 0.52,
+          "memory": {
+            "allocations": 794,
+            "deltaKiB": 402.396,
+            "peakRequestedBytes": 412054
+          },
+          "min": 0.515,
+          "p95": 0.531,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 1.825,
+          "memory": {
+            "allocations": 3324,
+            "deltaKiB": 442.443,
+            "peakRequestedBytes": 453062
+          },
+          "min": 1.818,
+          "p95": 1.871,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 0.584,
+          "memory": {
+            "allocations": 1628,
+            "deltaKiB": 795.579,
+            "peakRequestedBytes": 814673
+          },
+          "min": 0.578,
+          "p95": 0.601,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.871,
+        "halfMs": 1.399,
+        "halfOutcome": "accepted",
+        "halfUnits": 15979
+      },
+      "serialize": {
+        "bytes": 47139,
+        "median": 5.436,
+        "memory": {
+          "allocations": 77726,
+          "deltaKiB": 2437.104,
+          "peakRequestedBytes": 2495594
+        },
+        "min": 5.395,
+        "p95": 5.8,
+        "samples": 100
+      },
+      "units": 32509
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-128k",
+      "memory": {
+        "allocations": 121803,
+        "deltaKiB": 9449.139,
+        "outcome": "accepted",
+        "peakRequestedBytes": 9675918
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 12.073,
+        "min": 11.919,
+        "p95": 12.912,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 2.657,
+          "memory": {
+            "allocations": 3411,
+            "deltaKiB": 1773.998,
+            "peakRequestedBytes": 1816574
+          },
+          "min": 2.649,
+          "p95": 2.667,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 6.539,
+          "memory": {
+            "allocations": 8156,
+            "deltaKiB": 2072.924,
+            "peakRequestedBytes": 2122674
+          },
+          "min": 6.363,
+          "p95": 6.697,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 2.32,
+          "memory": {
+            "allocations": 21146,
+            "deltaKiB": 1560.766,
+            "peakRequestedBytes": 1598224
+          },
+          "min": 2.241,
+          "p95": 2.354,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 1.913,
+          "memory": {
+            "allocations": 20284,
+            "deltaKiB": 1454.797,
+            "peakRequestedBytes": 1489712
+          },
+          "min": 1.892,
+          "p95": 1.948,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 3.766,
+          "memory": {
+            "allocations": 62072,
+            "deltaKiB": 837.339,
+            "peakRequestedBytes": 857435
+          },
+          "min": 3.68,
+          "p95": 3.867,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 4.631,
+          "memory": {
+            "allocations": 15876,
+            "deltaKiB": 5470.223,
+            "peakRequestedBytes": 5601508
+          },
+          "min": 4.571,
+          "p95": 4.743,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 1.317,
+          "memory": {
+            "allocations": 3753,
+            "deltaKiB": 1647.482,
+            "peakRequestedBytes": 1687022
+          },
+          "min": 1.294,
+          "p95": 1.334,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 1.479,
+          "memory": {
+            "allocations": 3885,
+            "deltaKiB": 1842.281,
+            "peakRequestedBytes": 1886496
+          },
+          "min": 1.453,
+          "p95": 1.608,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 2.342,
+          "memory": {
+            "allocations": 6072,
+            "deltaKiB": 1748.031,
+            "peakRequestedBytes": 1789984
+          },
+          "min": 2.284,
+          "p95": 2.407,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 8.309,
+          "memory": {
+            "allocations": 26431,
+            "deltaKiB": 2264.023,
+            "peakRequestedBytes": 2318360
+          },
+          "min": 7.981,
+          "p95": 8.553,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 1.914,
+          "memory": {
+            "allocations": 12517,
+            "deltaKiB": 1684.781,
+            "peakRequestedBytes": 1725216
+          },
+          "min": 1.901,
+          "p95": 1.938,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 3.641,
+          "memory": {
+            "allocations": 41887,
+            "deltaKiB": 1061.089,
+            "peakRequestedBytes": 1086555
+          },
+          "min": 3.604,
+          "p95": 3.721,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 3.457,
+          "memory": {
+            "allocations": 35640,
+            "deltaKiB": 2071.844,
+            "peakRequestedBytes": 2121568
+          },
+          "min": 3.382,
+          "p95": 3.549,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 3.113,
+          "memory": {
+            "allocations": 35638,
+            "deltaKiB": 2071.844,
+            "peakRequestedBytes": 2121568
+          },
+          "min": 3.07,
+          "p95": 3.414,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 4.063,
+          "memory": {
+            "allocations": 69667,
+            "deltaKiB": 851.164,
+            "peakRequestedBytes": 871592
+          },
+          "min": 4.024,
+          "p95": 4.19,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.58,
+          "memory": {
+            "allocations": 2198,
+            "deltaKiB": 1030.594,
+            "peakRequestedBytes": 1055328
+          },
+          "min": 0.577,
+          "p95": 0.596,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 1.019,
+          "memory": {
+            "allocations": 2418,
+            "deltaKiB": 1680.992,
+            "peakRequestedBytes": 1721336
+          },
+          "min": 0.998,
+          "p95": 1.048,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 2.583,
+          "memory": {
+            "allocations": 16978,
+            "deltaKiB": 1535.65,
+            "peakRequestedBytes": 1572506
+          },
+          "min": 2.509,
+          "p95": 2.66,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 7.385,
+          "memory": {
+            "allocations": 57971,
+            "deltaKiB": 3246.657,
+            "peakRequestedBytes": 3324577
+          },
+          "min": 7.309,
+          "p95": 7.651,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 4.951,
+          "memory": {
+            "allocations": 51691,
+            "deltaKiB": 938.134,
+            "peakRequestedBytes": 960649
+          },
+          "min": 4.85,
+          "p95": 5.013,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 2.481,
+          "memory": {
+            "allocations": 2959,
+            "deltaKiB": 1716.313,
+            "peakRequestedBytes": 1757504
+          },
+          "min": 2.454,
+          "p95": 2.538,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 7.982,
+          "memory": {
+            "allocations": 6826,
+            "deltaKiB": 1954.268,
+            "peakRequestedBytes": 2001170
+          },
+          "min": 7.635,
+          "p95": 8.293,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.511,
+          "memory": {
+            "allocations": 2198,
+            "deltaKiB": 1030.594,
+            "peakRequestedBytes": 1055328
+          },
+          "min": 0.509,
+          "p95": 0.525,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 1.29,
+          "memory": {
+            "allocations": 3083,
+            "deltaKiB": 1814.423,
+            "peakRequestedBytes": 1857969
+          },
+          "min": 1.282,
+          "p95": 1.304,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.505,
+          "memory": {
+            "allocations": 2198,
+            "deltaKiB": 1030.594,
+            "peakRequestedBytes": 1055328
+          },
+          "min": 0.499,
+          "p95": 0.522,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 2.033,
+          "memory": {
+            "allocations": 2412,
+            "deltaKiB": 1536.225,
+            "peakRequestedBytes": 1573094
+          },
+          "min": 1.976,
+          "p95": 2.345,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 7.337,
+          "memory": {
+            "allocations": 12958,
+            "deltaKiB": 1770.123,
+            "peakRequestedBytes": 1812606
+          },
+          "min": 7.277,
+          "p95": 7.534,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 1.352,
+          "memory": {
+            "allocations": 3038,
+            "deltaKiB": 1901.559,
+            "peakRequestedBytes": 1947196
+          },
+          "min": 1.346,
+          "p95": 1.36,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 1.04,
+        "fullMs": 11.968,
+        "halfMs": 5.784,
+        "halfOutcome": "accepted",
+        "halfUnits": 65018
+      },
+      "serialize": {
+        "bytes": 189361,
+        "median": 23.798,
+        "memory": {
+          "allocations": 311652,
+          "deltaKiB": 9779.014,
+          "peakRequestedBytes": 10013710
+        },
+        "min": 22.728,
+        "p95": 45.841,
+        "samples": 100
+      },
+      "units": 130587
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "prose-128k",
+      "memory": {
+        "allocations": 52,
+        "deltaKiB": 953.248,
+        "outcome": "accepted",
+        "peakRequestedBytes": 976126
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.855,
+        "min": 1.829,
+        "p95": 1.887,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 2.229,
+          "memory": {
+            "allocations": 103,
+            "deltaKiB": 502.582,
+            "peakRequestedBytes": 514644
+          },
+          "min": 2.201,
+          "p95": 2.259,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 7.857,
+          "memory": {
+            "allocations": 5865,
+            "deltaKiB": 1223.176,
+            "peakRequestedBytes": 1252532
+          },
+          "min": 7.761,
+          "p95": 7.968,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.392,
+          "memory": {
+            "allocations": 127,
+            "deltaKiB": 772.563,
+            "peakRequestedBytes": 791104
+          },
+          "min": 0.386,
+          "p95": 0.414,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.328,
+          "memory": {
+            "allocations": 117,
+            "deltaKiB": 620.998,
+            "peakRequestedBytes": 635902
+          },
+          "min": 0.323,
+          "p95": 0.359,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 1.548,
+          "memory": {
+            "allocations": 1123,
+            "deltaKiB": 2864.579,
+            "peakRequestedBytes": 2933329
+          },
+          "min": 1.527,
+          "p95": 1.582,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 2.068,
+          "memory": {
+            "allocations": 430,
+            "deltaKiB": 5312.121,
+            "peakRequestedBytes": 5439612
+          },
+          "min": 2.05,
+          "p95": 2.159,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.164,
+          "memory": {
+            "allocations": 105,
+            "deltaKiB": 615.24,
+            "peakRequestedBytes": 630006
+          },
+          "min": 0.16,
+          "p95": 0.171,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.342,
+          "memory": {
+            "allocations": 112,
+            "deltaKiB": 631.686,
+            "peakRequestedBytes": 646846
+          },
+          "min": 0.33,
+          "p95": 0.355,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.935,
+          "memory": {
+            "allocations": 89,
+            "deltaKiB": 507.275,
+            "peakRequestedBytes": 519450
+          },
+          "min": 0.913,
+          "p95": 0.952,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 5.27,
+          "memory": {
+            "allocations": 2438,
+            "deltaKiB": 1101.854,
+            "peakRequestedBytes": 1128299
+          },
+          "min": 4.951,
+          "p95": 12.625,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.533,
+          "memory": {
+            "allocations": 123,
+            "deltaKiB": 779.667,
+            "peakRequestedBytes": 798379
+          },
+          "min": 0.525,
+          "p95": 0.541,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 2.098,
+          "memory": {
+            "allocations": 590,
+            "deltaKiB": 2824.549,
+            "peakRequestedBytes": 2892338
+          },
+          "min": 1.997,
+          "p95": 2.694,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 0.682,
+          "memory": {
+            "allocations": 175,
+            "deltaKiB": 1118.668,
+            "peakRequestedBytes": 1145516
+          },
+          "min": 0.667,
+          "p95": 0.692,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 0.68,
+          "memory": {
+            "allocations": 173,
+            "deltaKiB": 1118.668,
+            "peakRequestedBytes": 1145516
+          },
+          "min": 0.665,
+          "p95": 0.688,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 1.459,
+          "memory": {
+            "allocations": 225,
+            "deltaKiB": 2824.056,
+            "peakRequestedBytes": 2891833
+          },
+          "min": 1.438,
+          "p95": 1.485,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.215,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 234.944,
+            "peakRequestedBytes": 240583
+          },
+          "min": 0.21,
+          "p95": 0.222,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.048,
+          "memory": {
+            "allocations": 78,
+            "deltaKiB": 486.136,
+            "peakRequestedBytes": 497803
+          },
+          "min": 0.047,
+          "p95": 0.049,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 0.557,
+          "memory": {
+            "allocations": 126,
+            "deltaKiB": 766.261,
+            "peakRequestedBytes": 784651
+          },
+          "min": 0.553,
+          "p95": 0.572,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 1.659,
+          "memory": {
+            "allocations": 283,
+            "deltaKiB": 2961.815,
+            "peakRequestedBytes": 3032899
+          },
+          "min": 1.651,
+          "p95": 1.672,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 2.087,
+          "memory": {
+            "allocations": 657,
+            "deltaKiB": 2819.799,
+            "peakRequestedBytes": 2887474
+          },
+          "min": 2.064,
+          "p95": 2.108,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 1.592,
+          "memory": {
+            "allocations": 89,
+            "deltaKiB": 507.291,
+            "peakRequestedBytes": 519466
+          },
+          "min": 1.563,
+          "p95": 1.974,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 7.462,
+          "memory": {
+            "allocations": 2438,
+            "deltaKiB": 1118.362,
+            "peakRequestedBytes": 1145203
+          },
+          "min": 7.316,
+          "p95": 11.722,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.038,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 234.944,
+            "peakRequestedBytes": 240583
+          },
+          "min": 0.037,
+          "p95": 0.039,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 0.795,
+          "memory": {
+            "allocations": 217,
+            "deltaKiB": 1215.146,
+            "peakRequestedBytes": 1244309
+          },
+          "min": 0.775,
+          "p95": 0.813,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.026,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 234.944,
+            "peakRequestedBytes": 240583
+          },
+          "min": 0.025,
+          "p95": 0.026,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 1.279,
+          "memory": {
+            "allocations": 93,
+            "deltaKiB": 501.679,
+            "peakRequestedBytes": 513719
+          },
+          "min": 1.261,
+          "p95": 1.299,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 6.119,
+          "memory": {
+            "allocations": 4809,
+            "deltaKiB": 1190.23,
+            "peakRequestedBytes": 1218796
+          },
+          "min": 5.936,
+          "p95": 6.195,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 0.964,
+          "memory": {
+            "allocations": 212,
+            "deltaKiB": 1215.146,
+            "peakRequestedBytes": 1244309
+          },
+          "min": 0.96,
+          "p95": 0.982,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 1.815,
+        "halfMs": 0.916,
+        "halfOutcome": "accepted",
+        "halfUnits": 65487
+      },
+      "serialize": {
+        "bytes": 240007,
+        "median": 4.297,
+        "memory": {
+          "allocations": 99,
+          "deltaKiB": 1422.01,
+          "peakRequestedBytes": 1456138
+        },
+        "min": 4.164,
+        "p95": 4.71,
+        "samples": 100
+      },
+      "units": 131057
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "prose-256k",
+      "memory": {
+        "allocations": 52,
+        "deltaKiB": 1905.428,
+        "outcome": "accepted",
+        "peakRequestedBytes": 1951158
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.154,
+        "min": 4.059,
+        "p95": 4.215,
+        "samples": 100
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 4.395,
+          "memory": {
+            "allocations": 103,
+            "deltaKiB": 971.348,
+            "peakRequestedBytes": 994660
+          },
+          "min": 4.34,
+          "p95": 4.495,
+          "samples": 20
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 15.429,
+          "memory": {
+            "allocations": 11656,
+            "deltaKiB": 2445.768,
+            "peakRequestedBytes": 2504466
+          },
+          "min": 15.251,
+          "p95": 15.88,
+          "samples": 20
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.627,
+          "memory": {
+            "allocations": 127,
+            "deltaKiB": 1241.328,
+            "peakRequestedBytes": 1271120
+          },
+          "min": 0.619,
+          "p95": 0.659,
+          "samples": 20
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.555,
+          "memory": {
+            "allocations": 117,
+            "deltaKiB": 1089.764,
+            "peakRequestedBytes": 1115918
+          },
+          "min": 0.548,
+          "p95": 0.564,
+          "samples": 20
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 3.297,
+          "memory": {
+            "allocations": 2186,
+            "deltaKiB": 5723.788,
+            "peakRequestedBytes": 5861159
+          },
+          "min": 3.201,
+          "p95": 3.357,
+          "samples": 20
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 2.101,
+          "memory": {
+            "allocations": 430,
+            "deltaKiB": 5780.887,
+            "peakRequestedBytes": 5919628
+          },
+          "min": 2.073,
+          "p95": 2.134,
+          "samples": 20
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.244,
+          "memory": {
+            "allocations": 105,
+            "deltaKiB": 1084.006,
+            "peakRequestedBytes": 1110022
+          },
+          "min": 0.24,
+          "p95": 0.249,
+          "samples": 20
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.574,
+          "memory": {
+            "allocations": 112,
+            "deltaKiB": 1100.451,
+            "peakRequestedBytes": 1126862
+          },
+          "min": 0.562,
+          "p95": 0.624,
+          "samples": 20
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 1.841,
+          "memory": {
+            "allocations": 89,
+            "deltaKiB": 976.041,
+            "peakRequestedBytes": 999466
+          },
+          "min": 1.817,
+          "p95": 1.892,
+          "samples": 20
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 9.742,
+          "memory": {
+            "allocations": 4810,
+            "deltaKiB": 2203.195,
+            "peakRequestedBytes": 2256072
+          },
+          "min": 9.698,
+          "p95": 9.79,
+          "samples": 20
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.893,
+          "memory": {
+            "allocations": 123,
+            "deltaKiB": 1248.433,
+            "peakRequestedBytes": 1278395
+          },
+          "min": 0.888,
+          "p95": 0.904,
+          "samples": 20
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 4.287,
+          "memory": {
+            "allocations": 1125,
+            "deltaKiB": 5640.165,
+            "peakRequestedBytes": 5775529
+          },
+          "min": 4.177,
+          "p95": 4.39,
+          "samples": 20
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 0.934,
+          "memory": {
+            "allocations": 175,
+            "deltaKiB": 1587.434,
+            "peakRequestedBytes": 1625532
+          },
+          "min": 0.9,
+          "p95": 0.964,
+          "samples": 20
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 0.919,
+          "memory": {
+            "allocations": 173,
+            "deltaKiB": 1587.434,
+            "peakRequestedBytes": 1625532
+          },
+          "min": 0.903,
+          "p95": 0.936,
+          "samples": 20
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 3.059,
+          "memory": {
+            "allocations": 408,
+            "deltaKiB": 5604.24,
+            "peakRequestedBytes": 5738742
+          },
+          "min": 3.029,
+          "p95": 3.216,
+          "samples": 20
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.436,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 469.327,
+            "peakRequestedBytes": 480591
+          },
+          "min": 0.426,
+          "p95": 0.445,
+          "samples": 20
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.082,
+          "memory": {
+            "allocations": 78,
+            "deltaKiB": 954.901,
+            "peakRequestedBytes": 977819
+          },
+          "min": 0.081,
+          "p95": 0.084,
+          "samples": 20
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 0.939,
+          "memory": {
+            "allocations": 126,
+            "deltaKiB": 1235.026,
+            "peakRequestedBytes": 1264667
+          },
+          "min": 0.919,
+          "p95": 0.966,
+          "samples": 20
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 2.014,
+          "memory": {
+            "allocations": 283,
+            "deltaKiB": 3430.581,
+            "peakRequestedBytes": 3512915
+          },
+          "min": 1.999,
+          "p95": 2.057,
+          "samples": 20
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 4.374,
+          "memory": {
+            "allocations": 1240,
+            "deltaKiB": 5637.729,
+            "peakRequestedBytes": 5773034
+          },
+          "min": 4.292,
+          "p95": 4.439,
+          "samples": 20
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 3.108,
+          "memory": {
+            "allocations": 89,
+            "deltaKiB": 976.057,
+            "peakRequestedBytes": 999482
+          },
+          "min": 3.061,
+          "p95": 3.238,
+          "samples": 20
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 14.422,
+          "memory": {
+            "allocations": 4810,
+            "deltaKiB": 2236.141,
+            "peakRequestedBytes": 2289808
+          },
+          "min": 14.362,
+          "p95": 14.634,
+          "samples": 20
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.075,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 469.327,
+            "peakRequestedBytes": 480591
+          },
+          "min": 0.074,
+          "p95": 0.077,
+          "samples": 20
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 1.431,
+          "memory": {
+            "allocations": 218,
+            "deltaKiB": 2430.294,
+            "peakRequestedBytes": 2488621
+          },
+          "min": 1.402,
+          "p95": 1.448,
+          "samples": 20
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.051,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 469.327,
+            "peakRequestedBytes": 480591
+          },
+          "min": 0.05,
+          "p95": 0.052,
+          "samples": 20
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 2.521,
+          "memory": {
+            "allocations": 93,
+            "deltaKiB": 970.444,
+            "peakRequestedBytes": 993735
+          },
+          "min": 2.502,
+          "p95": 2.539,
+          "samples": 20
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 11.923,
+          "memory": {
+            "allocations": 9548,
+            "deltaKiB": 2379.947,
+            "peakRequestedBytes": 2437066
+          },
+          "min": 11.855,
+          "p95": 12.212,
+          "samples": 20
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 1.79,
+          "memory": {
+            "allocations": 213,
+            "deltaKiB": 2430.294,
+            "peakRequestedBytes": 2488621
+          },
+          "min": 1.743,
+          "p95": 1.873,
+          "samples": 20
+        }
+      },
+      "scaling": {
+        "exponent": 1.15,
+        "fullMs": 3.981,
+        "halfMs": 1.795,
+        "halfOutcome": "accepted",
+        "halfUnits": 131057
+      },
+      "serialize": {
+        "bytes": 480015,
+        "median": 9.136,
+        "memory": {
+          "allocations": 100,
+          "deltaKiB": 2842.955,
+          "peakRequestedBytes": 2911186
+        },
+        "min": 9.034,
+        "p95": 9.274,
+        "samples": 100
+      },
+      "units": 262114
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "units",
+      "memory": {
+        "allocations": 50,
+        "deltaKiB": 769.064,
+        "outcome": "accepted",
+        "peakRequestedBytes": 787522
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.693,
+        "min": 1.661,
+        "p95": 1.719,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.97,
+        "fullMs": 1.63,
+        "halfMs": 0.831,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262144
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "inline-depth",
+      "memory": {
+        "allocations": 119157,
+        "deltaKiB": 11325.492,
+        "outcome": "accepted",
+        "peakRequestedBytes": 11597304
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 9.41,
+        "min": 8.858,
+        "p95": 10.128,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.09,
+        "fullMs": 8.489,
+        "halfMs": 3.996,
+        "halfOutcome": "accepted",
+        "halfUnits": 33500
+      },
+      "units": 67000
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-text",
+      "memory": {
+        "allocations": 49408,
+        "deltaKiB": 9825.076,
+        "outcome": "accepted",
+        "peakRequestedBytes": 10060878
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.488,
+        "min": 7.333,
+        "p95": 7.613,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 7.198,
+        "halfMs": 3.589,
+        "halfOutcome": "accepted",
+        "halfUnits": 16382
+      },
+      "units": 32766
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-blank",
+      "memory": {
+        "allocations": 90251,
+        "deltaKiB": 8024.864,
+        "outcome": "accepted",
+        "peakRequestedBytes": 8217461
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.709,
+        "min": 6.514,
+        "p95": 7.021,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 6.733,
+        "halfMs": 3.35,
+        "halfOutcome": "accepted",
+        "halfUnits": 12285
+      },
+      "units": 24573
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-heading",
+      "memory": {
+        "allocations": 131218,
+        "deltaKiB": 21376.418,
+        "outcome": "accepted",
+        "peakRequestedBytes": 21889452
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 11.672,
+        "min": 11.413,
+        "p95": 12.286,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.11,
+        "fullMs": 11.551,
+        "halfMs": 5.335,
+        "halfOutcome": "accepted",
+        "halfUnits": 32764
+      },
+      "units": 65532
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "hard-breaks",
+      "memory": {
+        "allocations": 7398,
+        "deltaKiB": 808.974,
+        "outcome": "accepted",
+        "peakRequestedBytes": 828389
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.663,
+        "min": 0.644,
+        "p95": 0.682,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 0.641,
+        "halfMs": 0.324,
+        "halfOutcome": "accepted",
+        "halfUnits": 2045
+      },
+      "units": 4093
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "emphasis-delimiters",
+      "memory": {
+        "allocations": 1936,
+        "deltaKiB": 409.586,
+        "outcome": "accepted",
+        "peakRequestedBytes": 419416
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.646,
+        "min": 4.539,
+        "p95": 4.822,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 4.554,
+        "halfMs": 2.227,
+        "halfOutcome": "accepted",
+        "halfUnits": 63042
+      },
+      "units": 129086
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-starts",
+      "memory": {
+        "allocations": 40664,
+        "deltaKiB": 2281.949,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2336716
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.887,
+        "min": 4.779,
+        "p95": 5.029,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 4.774,
+        "halfMs": 2.378,
+        "halfOutcome": "accepted",
+        "halfUnits": 60010
+      },
+      "units": 120020
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "escapes",
+      "memory": {
+        "allocations": 24719,
+        "deltaKiB": 2124.812,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2175807
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.353,
+        "min": 1.326,
+        "p95": 1.389,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 1.286,
+        "halfMs": 0.644,
+        "halfOutcome": "accepted",
+        "halfUnits": 6141
+      },
+      "units": 12285
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "list-items",
+      "memory": {
+        "allocations": 123044,
+        "deltaKiB": 11072.582,
+        "outcome": "accepted",
+        "peakRequestedBytes": 11338324
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.694,
+        "min": 10.409,
+        "p95": 11.699,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.04,
+        "fullMs": 10.032,
+        "halfMs": 4.892,
+        "halfOutcome": "accepted",
+        "halfUnits": 16380
+      },
+      "units": 32764
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "container-depth",
+      "memory": {
+        "allocations": 6330,
+        "deltaKiB": 29120.75,
+        "outcome": "accepted",
+        "peakRequestedBytes": 29819648
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 11.291,
+        "min": 10.976,
+        "p95": 12.421,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.12,
+        "fullMs": 10.622,
+        "halfMs": 4.888,
+        "halfOutcome": "accepted",
+        "halfUnits": 64000
+      },
+      "units": 128000
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "table-cells",
+      "memory": {
+        "allocations": 59587,
+        "deltaKiB": 7418.773,
+        "outcome": "accepted",
+        "peakRequestedBytes": 7596824
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.448,
+        "min": 4.271,
+        "p95": 4.776,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 4.118,
+        "halfMs": 2.026,
+        "halfOutcome": "accepted",
+        "halfUnits": 13524
+      },
+      "units": 27024
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "paired-highlight",
+      "memory": {
+        "allocations": 11390,
+        "deltaKiB": 1278.023,
+        "outcome": "accepted",
+        "peakRequestedBytes": 1308696
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.775,
+        "min": 0.751,
+        "p95": 0.802,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 0.747,
+        "halfMs": 0.377,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "paired-spoiler",
+      "memory": {
+        "allocations": 11390,
+        "deltaKiB": 1278.023,
+        "outcome": "accepted",
+        "peakRequestedBytes": 1308696
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.768,
+        "min": 0.748,
+        "p95": 0.819,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.97,
+        "fullMs": 0.782,
+        "halfMs": 0.399,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "math-literals",
+      "memory": {
+        "allocations": 4172,
+        "deltaKiB": 551.559,
+        "outcome": "accepted",
+        "peakRequestedBytes": 564796
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.317,
+        "min": 0.312,
+        "p95": 0.326,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 0.327,
+        "halfMs": 0.162,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-ends",
+      "memory": {
+        "allocations": 49,
+        "deltaKiB": 3.176,
+        "outcome": "accepted",
+        "peakRequestedBytes": 3252
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.005,
+        "min": 0.005,
+        "p95": 0.006,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.6,
+        "fullMs": 0.006,
+        "halfMs": 0.004,
+        "halfOutcome": "accepted",
+        "halfUnits": 256
+      },
+      "units": 512
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "escaped-code-ticks",
+      "memory": {
+        "allocations": 24732,
+        "deltaKiB": 2140.815,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2192195
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.722,
+        "min": 1.654,
+        "p95": 1.946,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 1.721,
+        "halfMs": 0.855,
+        "halfOutcome": "accepted",
+        "halfUnits": 8192
+      },
+      "units": 16384
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "quote-paragraphs",
+      "memory": {
+        "allocations": 123044,
+        "deltaKiB": 13544.331,
+        "outcome": "accepted",
+        "peakRequestedBytes": 13869395
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 9.265,
+        "min": 9.101,
+        "p95": 9.627,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.11,
+        "fullMs": 9.925,
+        "halfMs": 4.583,
+        "halfOutcome": "accepted",
+        "halfUnits": 20475
+      },
+      "units": 40955
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "setext-headings",
+      "memory": {
+        "allocations": 139412,
+        "deltaKiB": 12128.582,
+        "outcome": "accepted",
+        "peakRequestedBytes": 12419668
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 9.612,
+        "min": 9.562,
+        "p95": 9.952,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.07,
+        "fullMs": 10.193,
+        "halfMs": 4.855,
+        "halfOutcome": "accepted",
+        "halfUnits": 16380
+      },
+      "units": 32764
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "nested-list-items",
+      "memory": {
+        "allocations": 135373,
+        "deltaKiB": 12808.414,
+        "outcome": "accepted",
+        "peakRequestedBytes": 13115816
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 11.93,
+        "min": 11.689,
+        "p95": 12.327,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.05,
+        "fullMs": 11.561,
+        "halfMs": 5.6,
+        "halfOutcome": "accepted",
+        "halfUnits": 20480
+      },
+      "units": 40960
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "html-block-opens",
+      "memory": {
+        "allocations": 49329,
+        "deltaKiB": 9064.667,
+        "outcome": "accepted",
+        "peakRequestedBytes": 9282219
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.552,
+        "min": 4.433,
+        "p95": 4.735,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 4.545,
+        "halfMs": 2.258,
+        "halfOutcome": "accepted",
+        "halfUnits": 20475
+      },
+      "units": 40955
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "media-directive-line",
+      "memory": {
+        "allocations": 35064,
+        "deltaKiB": 7432.965,
+        "outcome": "accepted",
+        "peakRequestedBytes": 7611356
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.583,
+        "min": 4.5,
+        "p95": 4.709,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 4.455,
+        "halfMs": 2.241,
+        "halfOutcome": "accepted",
+        "halfUnits": 131070
+      },
+      "units": 262140
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "time-label-opens",
+      "memory": {
+        "allocations": 28815,
+        "deltaKiB": 5956.606,
+        "outcome": "accepted",
+        "peakRequestedBytes": 6099565
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 9.764,
+        "min": 9.531,
+        "p95": 10.001,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 9.477,
+        "halfMs": 4.8,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262144
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "definition-references",
+      "memory": {
+        "allocations": 718927,
+        "deltaKiB": 46486.388,
+        "outcome": "accepted",
+        "peakRequestedBytes": 47602061
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 44.596,
+        "min": 43.162,
+        "p95": 46.17,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.04,
+        "fullMs": 44.034,
+        "halfMs": 21.428,
+        "halfOutcome": "accepted",
+        "halfUnits": 130467
+      },
+      "units": 260933
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "footnote-references",
+      "memory": {
+        "allocations": 647960,
+        "deltaKiB": 36518.36,
+        "outcome": "accepted",
+        "peakRequestedBytes": 37394801
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 41.881,
+        "min": 40.335,
+        "p95": 43.466,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 1.04,
+        "fullMs": 39.205,
+        "halfMs": 19.126,
+        "halfOutcome": "accepted",
+        "halfUnits": 130653
+      },
+      "units": 261305
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-normalization",
+      "memory": {
+        "allocations": 337,
+        "deltaKiB": 768.967,
+        "outcome": "accepted",
+        "peakRequestedBytes": 787422
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.803,
+        "min": 1.757,
+        "p95": 1.842,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 1.743,
+        "halfMs": 0.883,
+        "halfOutcome": "accepted",
+        "halfUnits": 131054
+      },
+      "units": 262110
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-comment-opens",
+      "memory": {
+        "allocations": 64,
+        "deltaKiB": 4162.459,
+        "outcome": "accepted",
+        "peakRequestedBytes": 4262358
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.707,
+        "min": 2.659,
+        "p95": 2.767,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 2.585,
+        "halfMs": 1.269,
+        "halfOutcome": "accepted",
+        "halfUnits": 32770
+      },
+      "units": 65538
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-instruction-opens",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2114.456,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2165203
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.481,
+        "min": 2.468,
+        "p95": 2.511,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 2.355,
+        "halfMs": 1.186,
+        "halfOutcome": "accepted",
+        "halfUnits": 32769
+      },
+      "units": 65535
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-comment-tags",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2114.461,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2165208
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.255,
+        "min": 2.239,
+        "p95": 2.292,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 2.167,
+        "halfMs": 1.087,
+        "halfOutcome": "accepted",
+        "halfUnits": 32770
+      },
+      "units": 65540
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "code-tick-ramp",
+      "memory": {
+        "allocations": 67,
+        "deltaKiB": 369.475,
+        "outcome": "accepted",
+        "peakRequestedBytes": 378342
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.622,
+        "min": 2.58,
+        "p95": 2.66,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 2.54,
+        "halfMs": 0.641,
+        "halfOutcome": "accepted",
+        "halfUnits": 31625
+      },
+      "units": 125750
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "http-run",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2178.457,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2230740
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.09,
+        "min": 2.049,
+        "p95": 2.1,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 2.064,
+        "halfMs": 1.007,
+        "halfOutcome": "accepted",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "scheme-separator-run",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2146.457,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2197972
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.358,
+        "min": 2.339,
+        "p95": 2.373,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.292,
+        "halfMs": 1.138,
+        "halfOutcome": "accepted",
+        "halfUnits": 49152
+      },
+      "units": 98304
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "www-run",
+      "memory": {
+        "allocations": 64,
+        "deltaKiB": 257.638,
+        "outcome": "accepted",
+        "peakRequestedBytes": 263821
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.177,
+        "min": 2.158,
+        "p95": 2.228,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.113,
+        "halfMs": 1.046,
+        "halfOutcome": "accepted",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "autolink-trail-path",
+      "memory": {
+        "allocations": 60,
+        "deltaKiB": 512.813,
+        "outcome": "accepted",
+        "peakRequestedBytes": 525120
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.889,
+        "min": 5.801,
+        "p95": 6.042,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 5.753,
+        "halfMs": 2.856,
+        "halfOutcome": "accepted",
+        "halfUnits": 131012
+      },
+      "units": 262012
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "autolink-trail-domain",
+      "memory": {
+        "allocations": 59,
+        "deltaKiB": 512.807,
+        "outcome": "accepted",
+        "peakRequestedBytes": 525114
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.887,
+        "min": 5.856,
+        "p95": 6.366,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 5.783,
+        "halfMs": 2.863,
+        "halfOutcome": "accepted",
+        "halfUnits": 131006
+      },
+      "units": 262006
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "rich-captions",
+      "memory": {
+        "allocations": 52635,
+        "deltaKiB": 7565.259,
+        "outcome": "accepted",
+        "peakRequestedBytes": 7746825
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.426,
+        "min": 6.344,
+        "p95": 10.299,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 6.305,
+        "halfMs": 3.106,
+        "halfOutcome": "accepted",
+        "halfUnits": 130692
+      },
+      "units": 261401
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-parens",
+      "memory": {
+        "allocations": 52,
+        "deltaKiB": 768.728,
+        "outcome": "accepted",
+        "peakRequestedBytes": 787177
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.681,
+        "min": 1.67,
+        "p95": 1.692,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 1.613,
+        "halfMs": 0.82,
+        "halfOutcome": "accepted",
+        "halfUnits": 131015
+      },
+      "units": 262015
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "entity-cap",
+      "memory": {
+        "allocations": 738199,
+        "deltaKiB": 68817.928,
+        "outcome": "accepted",
+        "peakRequestedBytes": 70469558
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 88.627,
+        "min": 87.535,
+        "p95": 89.425,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 88.771,
+        "halfMs": 43.77,
+        "halfOutcome": "accepted",
+        "halfUnits": 130726
+      },
+      "units": 261452
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-tags",
+      "memory": {
+        "allocations": 26308,
+        "deltaKiB": 14437.613,
+        "outcome": "accepted",
+        "peakRequestedBytes": 14784116
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.317,
+        "min": 7.172,
+        "p95": 7.954,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.09,
+        "fullMs": 7.099,
+        "halfMs": 3.33,
+        "halfOutcome": "accepted",
+        "halfUnits": 131000
+      },
+      "units": 262000
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-mentions",
+      "memory": {
+        "allocations": 22890,
+        "deltaKiB": 13756.677,
+        "outcome": "accepted",
+        "peakRequestedBytes": 14086837
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.549,
+        "min": 6.529,
+        "p95": 6.621,
+        "samples": 10
+      },
+      "scaling": {
+        "exponent": 1.13,
+        "fullMs": 6.702,
+        "halfMs": 3.053,
+        "halfOutcome": "accepted",
+        "halfUnits": 130985
+      },
+      "units": 261993
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-lines",
+      "memory": {
+        "allocations": 18,
+        "deltaKiB": 640.0,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 655360
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.314,
+        "min": 0.311,
+        "p95": 0.319,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.93,
+        "fullMs": 0.315,
+        "halfMs": 0.165,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-empty-items",
+      "memory": {
+        "allocations": 17,
+        "deltaKiB": 341.332,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 349524
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.22,
+        "min": 0.215,
+        "p95": 0.224,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.89,
+        "fullMs": 0.214,
+        "halfMs": 0.115,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 43690
+      },
+      "units": 87380
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-delimiters",
+      "memory": {
+        "allocations": 61,
+        "deltaKiB": 463.402,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 474524
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.61,
+        "min": 0.604,
+        "p95": 0.625,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": 0.86,
+        "fullMs": 0.593,
+        "halfMs": 0.328,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 60000
+      },
+      "units": 120000
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-label-ends",
+      "memory": {
+        "allocations": 37,
+        "deltaKiB": 3.178,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 3254
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.004,
+        "min": 0.004,
+        "p95": 0.004,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.004,
+        "halfMs": 0.004,
+        "halfOutcome": "accepted",
+        "halfUnits": 256
+      },
+      "units": 514
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-units",
+      "memory": {
+        "allocations": 0,
+        "deltaKiB": 0.0,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 0
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.214,
+        "min": 0.21,
+        "p95": 0.234,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.206,
+        "halfMs": 0.826,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262146
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-inline-depth",
+      "memory": {
+        "allocations": 92,
+        "deltaKiB": 18.228,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 18665
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.006,
+        "min": 0.005,
+        "p95": 0.007,
+        "samples": 100
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.005,
+        "halfMs": 0.006,
+        "halfOutcome": "accepted",
+        "halfUnits": 33
+      },
+      "units": 69
+    }
+  ],
+  "targets": [
+    "x-plain",
+    "mastodon-plain",
+    "linkedin-plain",
+    "facebook-plain",
+    "instagram-plain",
+    "vk-plain",
+    "youtube-plain",
+    "tiktok-plain",
+    "slack-plain",
+    "bluesky-entities",
+    "threads-entities",
+    "telegram-entities",
+    "telegram-html",
+    "telegram-html-rich",
+    "max-html",
+    "discord-markdown",
+    "slack-markdown",
+    "discord-blocks",
+    "slack-blocks",
+    "tiktok-plain-photo",
+    "x-plain-thread",
+    "mastodon-plain-thread",
+    "bluesky-entities-thread",
+    "threads-entities-thread",
+    "telegram-html-thread",
+    "max-html-thread",
+    "discord-markdown-thread",
+    "slack-markdown-thread"
+  ]
+}

@@ -507,8 +507,9 @@ pub fn parse(input: &str, media: &[Media]) -> Result<Document, Error> {
         error(Code::MarkdownTooComplex, Some(range), Details::Limit(exceeded.limit))
     })?;
     let (root, prefixes) = tree::build(&events, text.as_bytes());
-    let (children, diagnostics) = convert::convert(&root, &prefixes, &text, &lines, media);
     let markers = markers::collect(&events, text.as_bytes(), &lines);
+    drop(events);
+    let (children, diagnostics) = convert::convert(&root, &prefixes, &text, &lines, media);
     Ok(Document { text, input, lines, children, markers, diagnostics })
 }
 

@@ -806,14 +806,14 @@ def _ill_formed_encoding(text: Optional[str], data: Optional[bytes]) -> bool:
     return False
 
 
-def _item(item: MediaFact, *, check_encoding: bool = False) -> tuple[_MediaFact, bool]:
+def _fill_item(item: MediaFact, entry: Optional[_MediaFact], *, keep_malformed: bool = False) -> Optional[_MediaFact]:
     if item.format not in _FORMATS:
         raise ValueError("facts.items format must be 'image', 'gif', 'video' or 'audio'")
     ident = item.id
     id_ = _utf8(ident, "facts.items.id")
     alt_text = item.alt
     alt = _opt_utf8(alt_text, "facts.items.alt")
-    entry = _MediaFact(
+    fields = (
         id_,
         bytes.__len__(id_),
         _FORMATS[item.format],
@@ -822,8 +822,11 @@ def _item(item: MediaFact, *, check_encoding: bool = False) -> tuple[_MediaFact,
         _flag(item.spoiler, "facts.items.spoiler"),
         _flag(item.inline, "facts.items.inline"),
     )
-    malformed = check_encoding and (_ill_formed_encoding(ident, id_) or _ill_formed_encoding(alt_text, alt))
-    return entry, malformed
+    if entry is not None:
+        entry.id, entry.id_len, entry.format, entry.alt, entry.alt_len, entry.spoiler, entry.inline = fields
+    elif keep_malformed and (_ill_formed_encoding(ident, id_) or _ill_formed_encoding(alt_text, alt)):
+        return _MediaFact(*fields)
+    return None
 
 
 def _facts(facts: Facts) -> _Facts:
@@ -852,15 +855,14 @@ def _facts(facts: Facts) -> _Facts:
     items = None
     if item_count > _FACT_MAX_ITEMS:
         for item in listed:
-            entry, malformed = _item(item, check_encoding=items is None)
-            if malformed:
+            entry = _fill_item(item, None, keep_malformed=items is None)
+            if entry is not None:
                 items = (_MediaFact * 1)(entry)
                 item_count = len(items)
-            del entry
     elif given is not None:
         items = (_MediaFact * item_count)()
         for index, item in enumerate(listed):
-            items[index], _ = _item(item)
+            _fill_item(item, items[index])
     return _Facts(
         _KINDS[facts.media],
         facts.media_count,

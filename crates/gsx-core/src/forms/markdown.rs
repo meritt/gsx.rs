@@ -290,7 +290,7 @@ fn inline_at(context: &mut Context, nodes: &[Node], cell: bool) {
 
 fn datetime(context: &mut Context, node: &Node, unix: i64, format: Option<TimeFormat>, cell: bool) {
     let cut = context.cut_at(node);
-    if cut.is_some_and(|cut| !cut.after_datetime) {
+    if cut.is_some_and(|cut| !cut.after_atomic) {
         context.leaf(node, "");
         return;
     }

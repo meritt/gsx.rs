@@ -1,4 +1,9 @@
-import { load, type Facts, type Target, type TargetField } from '@meritt/gsx-wasm';
+import { load, type Facts, type Target, type TargetField, type When } from '@meritt/gsx-wasm';
+import type { ExpectedWhen } from './schema-when.js';
+
+type AssertNever<T extends never> = T;
+type MissingWhen = AssertNever<Exclude<ExpectedWhen, When>>;
+type ExtraWhen = AssertNever<Exclude<When, ExpectedWhen>>;
 
 declare module '@meritt/gsx-wasm' {
   interface Target {

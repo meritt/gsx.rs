@@ -2,19 +2,11 @@ mod support;
 
 use std::collections::HashMap;
 
-use gsx_core::document::{Media, parse};
+use gsx_core::document::parse;
 use gsx_core::project::{Facts, Format, MediaFact, MediaKind, Overflow, Placement};
 use gsx_core::targets::target;
 use gsx_core::wire;
-use support::{Json, LONE_SURROGATE, corpus_lines, corpus_path, difference, records};
-
-fn media(case: &Json) -> Vec<Media<'_>> {
-    case.get("media")
-        .array()
-        .iter()
-        .map(|item| Media { id: item.get("id").str().unwrap(), cover: item.get("cover").str() })
-        .collect()
-}
+use support::{Json, LONE_SURROGATE, corpus_lines, corpus_path, difference, media, records};
 
 fn items(json: &Json) -> Vec<MediaFact<'_>> {
     json.get("items")
