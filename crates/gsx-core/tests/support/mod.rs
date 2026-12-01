@@ -10,7 +10,7 @@ use std::path::Path;
 
 pub const LONE_SURROGATE: char = '\u{10FFFF}';
 
-use gsx_core::document::{Document, Node, parse};
+use gsx_core::document::{Document, Media, Node, parse};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
@@ -261,6 +261,14 @@ pub fn corpus_lines<'a>(path: &Path, text: &'a str) -> (Json, impl Iterator<Item
         path.display()
     );
     (header, cases)
+}
+
+pub fn media(case: &Json) -> Vec<Media<'_>> {
+    case.get("media")
+        .array()
+        .iter()
+        .map(|item| Media { id: item.get("id").str().unwrap(), cover: item.get("cover").str() })
+        .collect()
 }
 
 pub fn documents() -> HashMap<String, Document> {

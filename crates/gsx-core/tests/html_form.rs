@@ -1,6 +1,7 @@
-use gsx_core::document::{Media, parse};
+use gsx_core::document::{Media, Range, parse};
+use gsx_core::measure::Unit;
 use gsx_core::project::{
-    Facts, FieldName, Format, MediaFact, MediaKind, Options, Projection, Slot, project, project_with,
+    Facts, FieldName, Format, MediaFact, MediaKind, Options, Projection, Search, Slot, project, project_with,
 };
 use gsx_core::targets::target;
 
@@ -14,6 +15,75 @@ fn text(projection: &Projection) -> &str {
 
 fn changes(projection: &Projection) -> Vec<(&str, &str, &str)> {
     projection.changes.iter().map(|change| (change.feature.name(), change.class.name(), change.reason)).collect()
+}
+
+#[test]
+fn rich_formula_fits_at_the_paragraph_boundary() {
+    let target = target("telegram-html-rich").unwrap();
+    for (length, options) in [
+        (32_761, Options::default()),
+        (4, Options { maximum: Some(11), search: Some(Search::Monotone) }),
+        (4, Options { maximum: Some(11), search: Some(Search::Exhaustive) }),
+    ] {
+        for fits in [true, false] {
+            let prefix = "x".repeat(length + usize::from(!fits));
+            let markdown = format!("{prefix} $E=mc²$\n\nfollowing following.");
+            let document = parse(&markdown, &[]).unwrap();
+            let projection = project_with(&document, target, &Facts::default(), &options);
+            let (suffix, measured, dropped) = if fits {
+                (" <tg-math>E=mc²</tg-math>…", length + 7, length + 8)
+            } else {
+                (" …", length + 3, length + 2)
+            };
+            assert_eq!(projection.measurements[0].unit, Unit::CodePoints);
+            assert_eq!(projection.measurements[0].value, measured);
+            assert_eq!(text(&projection), format!("{prefix}{suffix}"));
+            assert_eq!(changes(&projection), [("text", "approximated", "text_truncated")]);
+            assert_eq!(
+                projection.changes[0].range,
+                Some(Range { start: dropped as u32, end: markdown.encode_utf16().count() as u32 })
+            );
+        }
+    }
+}
+
+#[test]
+fn rich_fitting_keeps_graphemes_across_math_edges() {
+    let target = target("telegram-html-rich").unwrap();
+    for (source, maximum, expected, dropped) in [
+        ("$x$\u{301}yz", 2, "…", 0),
+        ("$🇺$🇦!", 2, "…", 0),
+        ("$👩$\u{200d}💻yz", 3, "…", 0),
+        ("🇺$🇦x$!", 2, "…", 0),
+        ("$x$\u{301}yz", 3, "<tg-math>x</tg-math>\u{301}…", 4),
+        ("$xy$z!", 3, "<tg-math>xy</tg-math>…", 4),
+        ("$https://a.b$𝄞XYZ", 12, "<tg-math>https://a.b</tg-math>…", 13),
+    ] {
+        let document = parse(source, &[]).unwrap();
+        for search in [Search::Exhaustive, Search::Monotone] {
+            let options = Options { maximum: Some(maximum), search: Some(search) };
+            let projection = project_with(&document, target, &Facts::default(), &options);
+            assert_eq!(text(&projection), expected, "{source:?} {search:?}");
+            assert_eq!(projection.changes[0].range, Some(Range { start: dropped, end: document.end().offset }));
+        }
+    }
+}
+
+#[test]
+fn rich_fitting_closes_escaped_formulas_before_the_ellipsis() {
+    for (source, expected, measured) in [
+        ("$a<&b$", "<tg-math>a&lt;&amp;b</tg-math>…", 5),
+        ("```math\na<&b\n```", "<tg-math-block>a&lt;&amp;b</tg-math-block>…", 6),
+    ] {
+        let document = parse(&format!("{source}\n\nnext paragraph"), &[]).unwrap();
+        let target = target("telegram-html-rich").unwrap();
+        let options = Options { maximum: Some(measured), ..Options::default() };
+        let projection = project_with(&document, target, &Facts::default(), &options);
+        assert_eq!(text(&projection), expected);
+        assert_eq!(projection.measurements[0].value, measured);
+        let smaller = Options { maximum: Some(measured - 1), ..options };
+        assert_eq!(text(&project_with(&document, target, &Facts::default(), &smaller)), "…");
+    }
 }
 
 #[test]

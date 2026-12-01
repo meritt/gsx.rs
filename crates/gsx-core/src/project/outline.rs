@@ -23,6 +23,12 @@ pub struct Leaf<'a> {
     source: Option<(u32, bool)>,
 }
 
+impl Leaf<'_> {
+    fn prose(&self) -> bool {
+        !self.code && !self.atomic
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Segment {
     leaf: u32,
@@ -71,12 +77,12 @@ pub struct Cut<'a> {
     pub index: u32,
     pub kept: usize,
     pub replacement: String,
-    pub after_datetime: bool,
+    pub after_atomic: bool,
 }
 
 impl Cut<'_> {
     pub fn key(&self) -> (u32, usize) {
-        (self.index, self.kept + usize::from(self.after_datetime))
+        (self.index, self.kept + usize::from(self.after_atomic))
     }
 
     pub fn dropped(&self, end: u32) -> (Range, bool) {
@@ -260,28 +266,37 @@ impl<'a> Outline<'a> {
         let printable = |byte: u8| (0x20..0x7F).contains(&byte);
         let bytes = value.as_bytes();
         let mut at = cursor.next;
+        let mut scanning = first_leaf;
         let mut ascii = at > 0 && printable(bytes[at - 1]);
         while let Some(&byte) = bytes.get(at) {
-            let (starts, width) = if ascii && printable(byte) {
+            let (boundary, width) = if ascii && printable(byte) {
                 (true, 1)
             } else {
                 let char = value[at..].chars().next().unwrap_or_default();
                 ascii = printable(byte);
                 (cursor.segmenter.starts(char), char.len_utf8())
             };
-            if starts && at > cursor.start {
-                boundaries.push(cursor.start);
-                cursor.start = at;
-                if at - head >= CHUNK && value[..at].ends_with(char::is_whitespace) {
-                    cursor.next = at + width;
-                    done = false;
-                    break;
+            if boundary && at > cursor.start {
+                while at > starts[scanning + 1] {
+                    scanning += 1;
+                }
+                if !flow[scanning].atomic || at == starts[scanning + 1] {
+                    boundaries.push(cursor.start);
+                    cursor.start = at;
+                    if at - head >= CHUNK && value[..at].ends_with(char::is_whitespace) {
+                        cursor.next = at + width;
+                        done = false;
+                        break;
+                    }
                 }
             }
             at += width;
         }
         if done && cursor.start < value.len() {
             boundaries.push(cursor.start);
+        }
+        if done && flow.last().is_some_and(|leaf| leaf.atomic) {
+            boundaries.push(value.len());
         }
         let tail = if done { value.len() } else { cursor.start };
         let mut leaf = first_leaf;
@@ -296,7 +311,7 @@ impl<'a> Outline<'a> {
             while last_leaf + 1 < flow.len() && end > starts[last_leaf + 1] {
                 last_leaf += 1;
             }
-            let retained = flow[leaf..=last_leaf].iter().all(|leaf| !leaf.code);
+            let retained = flow[leaf..=last_leaf].iter().all(Leaf::prose);
             segments.push(Segment { leaf: (cursor.first + leaf) as u32, offset: (start - starts[leaf]) as u32 });
             if retained {
                 let from = *run.get_or_insert(start);
@@ -323,12 +338,12 @@ impl<'a> Outline<'a> {
         effective.extend((base + fresh..segments.len()).map(|index| index as u32));
         let mut run = first_leaf;
         while run < flow.len() && starts[run] < tail {
-            if flow[run].code {
+            if !flow[run].prose() {
                 run += 1;
                 continue;
             }
             let mut stop = run + 1;
-            while stop < flow.len() && !flow[stop].code && starts[stop] < tail {
+            while stop < flow.len() && flow[stop].prose() && starts[stop] < tail {
                 stop += 1;
             }
             let offset = starts[run].max(head);
@@ -341,14 +356,6 @@ impl<'a> Outline<'a> {
                 }
             }
             run = stop;
-        }
-        for index in fresh..boundaries.len() {
-            let segment = segments[effective[base + index] as usize];
-            let local = segment.leaf as usize - cursor.first;
-            if flow[local].atomic && segment.offset > 0 {
-                let first = boundaries.partition_point(|&at| at <= starts[local]) - 1;
-                effective[base + index] = effective[base + first];
-            }
         }
         if done {
             built.cursor = None;
@@ -454,14 +461,15 @@ impl<'a> Outline<'a> {
         let mut leaf = self.leaves[segment.leaf as usize];
         let offset = segment.offset as usize;
         if offset > 0
-            && let Some(node) = leaf.node.filter(|node| matches!(node.kind, Kind::Datetime { .. }))
+            && let Some(node) = leaf.node
+            && (leaf.atomic || matches!(node.kind, Kind::Datetime { .. }))
         {
             leaf.source = Some((node.range.end, true));
             let replacement = match truncation {
                 Truncation::Hard => String::new(),
                 Truncation::Ellipsis => ELLIPSIS.to_owned(),
             };
-            return Cut { leaf, index: segment.leaf, kept: 0, replacement, after_datetime: true };
+            return Cut { leaf, index: segment.leaf, kept: 0, replacement, after_atomic: true };
         }
         let value = leaf.text;
         let (kept, replacement) = match truncation {
@@ -476,12 +484,13 @@ impl<'a> Outline<'a> {
             Truncation::Ellipsis => {
                 let kept = kept_prose_end(value, offset);
                 let prose = &value[..kept];
-                let before = leaf.previous.map_or("", |previous| self.leaves[previous as usize].text);
+                let before = leaf.previous.map(|previous| self.leaves[previous as usize]).filter(|leaf| !leaf.atomic);
+                let before = before.map_or("", |leaf| leaf.text);
                 let tail = if address_tail(prose) || (prose.is_empty() && address_tail(before)) { " " } else { "" };
                 (kept, format!("{prose}{tail}{ELLIPSIS}"))
             }
         };
-        Cut { leaf, index: segment.leaf, kept, replacement, after_datetime: false }
+        Cut { leaf, index: segment.leaf, kept, replacement, after_atomic: false }
     }
 }
 

@@ -23,10 +23,6 @@ fn spelled(piece: &str, kind: Piece) -> String {
     }
 }
 
-fn dropped(piece: &str, kind: Piece) -> String {
-    if kind == Piece::Suffix { piece.to_owned() } else { String::new() }
-}
-
 fn wrapper(kind: &Kind) -> Option<Feature> {
     Some(match kind {
         Kind::Emphasis => Feature::Emphasis,

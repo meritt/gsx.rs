@@ -224,7 +224,6 @@ fuzz_target!(|input: Input| {
         items: input.listed.then_some(&items[..]),
     };
     let options = Options { search: None, maximum: input.maximum.map(usize::from) };
-    let without_media = Facts { media: None, media_count: 0, items: None, ..facts };
     let offsets = code_points(input.text);
     for target in TARGETS {
         let first = project_with(&document, target, &facts, &options);
@@ -238,13 +237,12 @@ fuzz_target!(|input: Input| {
             assert_eq!(texts(&wired), fields, "{} wire fields differ from the projection", target.name);
         }
         threads(target, &facts, &offsets, &first, &wired, options.maximum.is_none());
-        let verified = media.is_empty() && (!facts.entities_allowed || target.form.entities().is_some());
-        if verified && input.text.len() <= 512 {
+        if input.text.len() <= 512 && (!facts.entities_allowed || target.form.entities().is_some()) {
             let exhaustive = Options { search: Some(Search::Exhaustive), ..options };
             let monotone = Options { search: Some(Search::Monotone), ..options };
             assert_eq!(
-                project_with(&document, target, &without_media, &monotone),
-                project_with(&document, target, &without_media, &exhaustive),
+                project_with(&document, target, &facts, &monotone),
+                project_with(&document, target, &facts, &exhaustive),
                 "{} monotone and exhaustive search disagree",
                 target.name
             );

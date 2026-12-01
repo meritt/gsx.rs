@@ -25,6 +25,7 @@ pub fn search(
     let mut fits = |keep| probe(keep).0;
     let step = ((guess as f64 / load) as usize).abs_diff(guess).clamp(1, upper.max(1));
     let (mut below, mut above, mut step) = (guess, above, step);
+    let mut found = true;
     if fit {
         while below + step < above && fits(below + step) {
             below += step;
@@ -34,7 +35,8 @@ pub fn search(
     } else {
         loop {
             if below == 0 {
-                return None;
+                (above, found) = (1, false);
+                break;
             }
             above = below;
             below = below.saturating_sub(step);
@@ -56,6 +58,6 @@ pub fn search(
     let top = (below + 1..end).find(|&keep| clean(keep)).unwrap_or(end);
     match (below + 1..=top).rev().find(|&keep| fits(keep)) {
         Some(keep) if keep == top && top < end => (top + 1..=end).rev().find(|&keep| fits(keep)).or(Some(top)),
-        found => found.or(Some(below)),
+        keep => keep.or(found.then_some(below)),
     }
 }
