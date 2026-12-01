@@ -47,6 +47,7 @@ CARGO_BUILD_WARNINGS=deny cargo clippy -p gsx-core -p gsx-wasm --locked --target
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo xtask header --check
 cargo deny --locked check
+cargo deny --locked --manifest-path fuzz/Cargo.toml check
 cargo test --workspace --locked
 cargo package -p gsx-core --locked
 cargo +nightly-2026-11-10 miri test -p gsx-ffi --lib --locked
@@ -105,7 +106,7 @@ cargo xtask pin --check
 
 `dist` defaults to `dist/v<workspace-version>` and requires an empty destination. It builds and replays the release set; `--wheels <directory>` adds Linux wheels built by CI. An optional destination follows `dist`. `pin [--check] [<release-set-directory>]` writes or checks the Swift binary URL and checksum, defaulting to that release directory.
 
-Reproducible archives use fixed entry order, times and modes. Builds remap the workspace, Cargo home and Rust sources to `/gsx`, `/cargo` and `/rustc/<commit>` so the XCFramework checksum is independent of checkout paths. The Wasm profile uses `opt-level = "s"` for workspace code and `"z"` for dependencies. `wasm-opt` runs with `--low-memory-unused`, which assumes no load or store reaches the first KiB of linear memory: the stack occupies the first MiB below the data, and the depth limits keep it far above that range.
+Reproducible archives use fixed entry order, times and modes. Builds remap the workspace, Cargo home and Rust sources to `/gsx`, `/cargo` and `/rustc/<commit>` so the XCFramework checksum is independent of checkout paths. The Wasm profile uses `opt-level = "s"` for workspace code and `"z"` for dependencies. Binaryen runs `-Os --one-caller-inline-max-function-size=120` to convergence and orders Wasm functions by name before stripping names to improve gzip compression. `wasm-opt` runs with `--low-memory-unused`, which assumes no load or store reaches the first KiB of linear memory. The stack occupies the first MiB below the data, and the depth limits keep it far above that range.
 
 ## Release
 

@@ -17,8 +17,16 @@ const RELEASES: &str = "https://github.com/meritt/gsx.rs/releases/download";
 
 const BINARYEN: &str = "133";
 
-const WASM_OPT_FLAGS: [&str; 5] =
-    ["-Os", "--low-memory-unused", "--strip-debug", "--strip-producers", "--strip-target-features"];
+const WASM_OPT_FLAGS: [&str; 8] = [
+    "-Os",
+    "--one-caller-inline-max-function-size=120",
+    "--converge",
+    "--reorder-functions-by-name",
+    "--low-memory-unused",
+    "--strip-debug",
+    "--strip-producers",
+    "--strip-target-features",
+];
 
 const WASM_GZIP_BUDGET: u64 = 375_000;
 
