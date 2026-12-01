@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
 use gsx_core::document::{MEDIA_GROUP_MAX, MEDIA_GROUP_MIN, MEDIA_ID_MAX_BYTES, MEDIA_ID_PATTERN, Media, is_media_id};
@@ -12,7 +12,7 @@ use gsx_core::source::Limit;
 use gsx_core::targets::{TARGETS, target};
 use gsx_core::wire;
 
-use crate::{Result, at, read};
+use crate::{Result, at};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Operation {
@@ -24,15 +24,22 @@ enum Operation {
 }
 
 #[derive(Debug)]
-pub struct Case {
+struct Case {
     id: String,
     expected: String,
     well_formed: bool,
     operation: Operation,
 }
 
-pub fn load(files: &[impl AsRef<Path>]) -> Result<Vec<Case>> {
-    let mut cases = Vec::new();
+impl Case {
+    fn write(&self, writer: &mut BufWriter<File>) -> io::Result<()> {
+        serde_json::to_writer(&mut *writer, &(&self.id, self.operation as usize, self.well_formed))?;
+        writeln!(writer, "\t{}", self.expected)
+    }
+}
+
+pub fn expectations(files: &[impl AsRef<Path>], out: &Path) -> Result {
+    let mut writer = BufWriter::new(File::create(out).map_err(at(out.display()))?);
     for file in files {
         let file = file.as_ref();
         let (header, rows) = corpus_rows(file)?;
@@ -44,7 +51,7 @@ pub fn load(files: &[impl AsRef<Path>]) -> Result<Vec<Case>> {
             let location = format!("{}:{number}", file.display());
             let value = parse_input(&line, &location)?;
             if let Some(case) = media_case(&value) {
-                cases.push(case);
+                case.write(&mut writer).map_err(at(out.display()))?;
                 continue;
             }
             let place = value.get("source").string().unwrap_or(location);
@@ -60,14 +67,16 @@ pub fn load(files: &[impl AsRef<Path>]) -> Result<Vec<Case>> {
             let well_formed = value.get("markdown").units().is_some_and(|units| String::from_utf16(units).is_ok());
             for &operation in operations {
                 let expected = outcome(&value, value.get("facts"), target, operation, &place)?;
-                cases.push(Case { id: id.clone(), expected, well_formed, operation });
+                Case { id: id.clone(), expected, well_formed, operation }
+                    .write(&mut writer)
+                    .map_err(at(out.display()))?;
             }
         }
         if declared.map(|value| value as usize) != Some(count) {
             return Err(format!("{}: header cases {declared:?}, found {count} records", file.display()));
         }
     }
-    Ok(cases)
+    writer.flush().map_err(at(out.display()))
 }
 
 fn media_case(value: &Json) -> Option<Case> {
@@ -117,15 +126,14 @@ pub fn media(out: &Path) -> Result {
         "a\n",
         "a\0b",
     ];
-    let mut lines = vec![
-        "{\"corpus\":\"gsx-media\"}".to_owned(),
-        "{\"id\":\"media-rule\",\"mediaRule\":true}".to_owned(),
-        "{\"id\":\"targets\",\"targets\":true}".to_owned(),
-    ];
-    for (index, id) in samples.iter().enumerate() {
-        lines.push(format!("{{\"id\":\"media-id-{index}\",\"mediaId\":{}}}", json_text(id)));
-    }
-    write_lines(out, lines)
+    generated_rows(out, "gsx-media", samples.len() + 2, |rows| {
+        writeln!(rows, "{{\"id\":\"media-rule\",\"mediaRule\":true}}")?;
+        writeln!(rows, "{{\"id\":\"targets\",\"targets\":true}}")?;
+        for (index, id) in samples.iter().enumerate() {
+            writeln!(rows, "{{\"id\":\"media-id-{index}\",\"mediaId\":{}}}", json_text(id))?;
+        }
+        Ok(())
+    })
 }
 
 pub fn sizes(out: &Path) -> Result {
@@ -143,19 +151,22 @@ pub fn sizes(out: &Path) -> Result {
         ("over-limit-lone-surrogate-after", with(units + 1, &[0xdc00])),
         ("lone-surrogate", with(1, &[0xd800, 0x61])),
     ];
-    let mut lines = vec!["{\"corpus\":\"gsx-sizes\"}".to_owned()];
-    for (id, markdown) in &samples {
-        let markdown = json(markdown);
-        lines.push(format!("{{\"id\":\"size-{id}\",\"markdown\":{markdown},\"media\":[]}}"));
-        lines.push(format!(
-            "{{\"id\":\"size-{id}-project\",\"markdown\":{markdown},\"media\":[],\"target\":\"x-plain\",\"facts\":{{}}}}"
-        ));
-        lines.push(format!(
-            "{{\"id\":\"size-{id}-refused\",\"markdown\":{markdown},\"media\":[],\"target\":\"x-plain\",\
-             \"facts\":{{\"items\":[{{\"id\":\"not an id\",\"format\":\"image\",\"spoiler\":false,\"inline\":true}}]}}}}"
-        ));
-    }
-    write_lines(out, lines)
+    generated_rows(out, "gsx-sizes", samples.len() * 3, |rows| {
+        for (id, markdown) in &samples {
+            let markdown = json(markdown);
+            writeln!(rows, "{{\"id\":\"size-{id}\",\"markdown\":{markdown},\"media\":[]}}")?;
+            writeln!(
+                rows,
+                "{{\"id\":\"size-{id}-project\",\"markdown\":{markdown},\"media\":[],\"target\":\"x-plain\",\"facts\":{{}}}}"
+            )?;
+            writeln!(
+                rows,
+                "{{\"id\":\"size-{id}-refused\",\"markdown\":{markdown},\"media\":[],\"target\":\"x-plain\",\
+                 \"facts\":{{\"items\":[{{\"id\":\"not an id\",\"format\":\"image\",\"spoiler\":false,\"inline\":true}}]}}}}"
+            )?;
+        }
+        Ok(())
+    })
 }
 
 pub fn ceilings(out: &Path) -> Result {
@@ -189,17 +200,19 @@ pub fn ceilings(out: &Path) -> Result {
         format!("\"title\":{over},\"items\":[{},{}]", item("a", Some(&over)), item("-b", None)),
     ));
     let markdown = json_text(MARKDOWN);
-    let mut lines = vec!["{\"corpus\":\"gsx-ceilings\"}".to_owned()];
-    for target in TARGETS {
-        for (name, facts) in &samples {
-            lines.push(format!(
-                "{{\"id\":\"ceiling-{name}\",\"markdown\":{markdown},\"media\":[{{\"id\":\"a\"}}],\
-                 \"target\":\"{}\",\"facts\":{{\"media\":\"image\",\"mediaCount\":1,{facts}}}}}",
-                target.name
-            ));
+    generated_rows(out, "gsx-ceilings", TARGETS.len() * samples.len(), |rows| {
+        for target in TARGETS {
+            for (name, facts) in &samples {
+                writeln!(
+                    rows,
+                    "{{\"id\":\"ceiling-{name}\",\"markdown\":{markdown},\"media\":[{{\"id\":\"a\"}}],\
+                     \"target\":\"{}\",\"facts\":{{\"media\":\"image\",\"mediaCount\":1,{facts}}}}}",
+                    target.name
+                )?;
+            }
         }
-    }
-    write_lines(out, lines)
+        Ok(())
+    })
 }
 
 pub fn limits(out: &Path) -> Result {
@@ -214,26 +227,28 @@ pub fn limits(out: &Path) -> Result {
         ["maxCharacters", "charactersReservedPerUrl", "captionLimit", "descriptionLimit", "hashtagLimit"];
     const VARIANTS: [(&str, &str); 3] = [("truncate", "post"), ("thread", "post"), ("truncate", "story")];
     let markdown = json_text(MARKDOWN);
-    let mut lines = vec!["{\"corpus\":\"gsx-limits\"}".to_owned()];
-    for target in TARGETS {
-        let sets = KEYS.iter().map(|key| (*key, vec![*key])).chain([("all", KEYS.to_vec())]);
-        for (name, keys) in sets {
-            for value in [0, 1, u32::MAX] {
-                for (overflow, placement) in VARIANTS {
-                    let limits = keys.iter().map(|key| format!("\"{key}\":{value}")).collect::<Vec<_>>().join(",");
-                    lines.push(format!(
-                        "{{\"id\":\"limit-{name}-{value}-{overflow}-{placement}\",\"markdown\":{markdown},\
-                         \"media\":[{{\"id\":\"a\"}}],\"target\":\"{}\",\"facts\":{{{limits},\"media\":\"image\",\
-                         \"mediaCount\":1,\"placement\":\"{placement}\",\"title\":\"Title\",\
-                         \"targetUrl\":\"https://example.com/t\",\"spoilerText\":\"CW\",\"overflow\":\"{overflow}\",\
-                         \"entitiesAllowed\":true,\"items\":{ITEMS}}}}}",
-                        target.name
-                    ));
+    generated_rows(out, "gsx-limits", TARGETS.len() * (KEYS.len() + 1) * 3 * VARIANTS.len(), |rows| {
+        for target in TARGETS {
+            let sets = KEYS.iter().map(|key| (*key, vec![*key])).chain([("all", KEYS.to_vec())]);
+            for (name, keys) in sets {
+                for value in [0, 1, u32::MAX] {
+                    for (overflow, placement) in VARIANTS {
+                        let limits = keys.iter().map(|key| format!("\"{key}\":{value}")).collect::<Vec<_>>().join(",");
+                        writeln!(
+                            rows,
+                            "{{\"id\":\"limit-{name}-{value}-{overflow}-{placement}\",\"markdown\":{markdown},\
+                             \"media\":[{{\"id\":\"a\"}}],\"target\":\"{}\",\"facts\":{{{limits},\"media\":\"image\",\
+                             \"mediaCount\":1,\"placement\":\"{placement}\",\"title\":\"Title\",\
+                             \"targetUrl\":\"https://example.com/t\",\"spoilerText\":\"CW\",\"overflow\":\"{overflow}\",\
+                             \"entitiesAllowed\":true,\"items\":{ITEMS}}}}}",
+                            target.name
+                        )?;
+                    }
                 }
             }
         }
-    }
-    write_lines(out, lines)
+        Ok(())
+    })
 }
 
 pub fn regenerate(dir: &Path) -> Result {
@@ -262,10 +277,7 @@ pub fn regenerate(dir: &Path) -> Result {
             let place = format!("{}:{number}", file.display());
             let record = parse_input(&line, &place)?;
             let input = target_input(&inputs, &record, &place)?;
-            let facts = match record.get("facts") {
-                Json::Null => header.get("facts"),
-                facts => facts,
-            };
+            let facts = effective_facts(&header, &record);
             lines.push(with_expected(&line, &outcome(input, facts, Some(target), Operation::Project, &place)?));
         }
         write_lines(&file, lines)?;
@@ -308,6 +320,13 @@ fn target_input<'a>(inputs: &'a HashMap<String, Json>, record: &'a Json, place: 
     }
     let id = record.get("id").string().unwrap_or_default();
     inputs.get(&id).ok_or_else(|| format!("{place}: no input {id}"))
+}
+
+fn effective_facts<'a>(header: &'a Json, record: &'a Json) -> &'a Json {
+    match record.get("facts") {
+        Json::Null => header.get("facts"),
+        facts => facts,
+    }
 }
 
 fn target_files(dir: &Path) -> Result<Vec<PathBuf>> {
@@ -437,66 +456,101 @@ pub fn projection(inputs: &[impl AsRef<Path>], selection: &Path, out: &Path) -> 
             sources.insert(id, value);
         }
     }
-    let mut ids = Vec::new();
-    let mut inline = HashMap::new();
-    let mut explicit = Vec::new();
+
+    let mut inputs = HashMap::new();
+    let mut index = |input: &Json| {
+        let next = inputs.len();
+        *inputs.entry(input_fields(input)).or_insert(next)
+    };
+    let mut selected = Vec::new();
+    let mut selected_ids = HashSet::new();
+    for row in corpus_rows(selection)?.1 {
+        let (number, line) = row?;
+        let place = format!("{}:{number}", selection.display());
+        let record = parse_input(&line, &place)?;
+        let id = record.get("id").string().ok_or_else(|| format!("{place}: a case without an id"))?;
+        let input = target_input(&sources, &record, &place)?;
+        selected_ids.insert(id.clone());
+        selected.push((id, index(input), items(input)));
+    }
+    for id in with_media {
+        if selected_ids.insert(id.clone()) {
+            let input = &sources[&id];
+            selected.push((id, index(input), items(input)));
+        }
+    }
+
+    let mut matrix_calls = HashSet::new();
+    let mut matrix = Vec::new();
+    for base in FACTS {
+        for (position, (id, source, items)) in selected.iter().enumerate() {
+            let facts = if base == "{}" {
+                base.to_owned()
+            } else {
+                let given = base.strip_suffix('}').expect("facts object");
+                let placement = PLACEMENTS[position % PLACEMENTS.len()];
+                format!("{given},\"placement\":\"{placement}\",\"items\":[{items}]}}")
+            };
+            let key = parse_record(&facts, id)?.encoded();
+            if matrix_calls.insert((*source, key)) {
+                matrix.push((json_text(id), *source, facts));
+            }
+        }
+    }
+
+    let mut additional = Vec::new();
     let targets = selection.parent().ok_or("the projection selection has no directory")?;
     for file in target_files(targets)? {
         let path = file.strip_prefix(crate::root()).unwrap_or(&file).display();
-        let (header, rows) = corpus_rows(&file)?;
-        let name = parse_record(&header, &format!("{path}:1"))?
-            .get("target")
-            .string()
-            .ok_or_else(|| format!("{path}: no target"))?;
-        let name = json_text(&name);
+        let (first, rows) = corpus_rows(&file)?;
+        let header = parse_record(&first, &format!("{path}:1"))?;
+        let name = header.get("target").string().ok_or_else(|| format!("{path}: no target"))?;
+        let target = target(&name).ok_or_else(|| format!("{path}: no target {name}"))?;
+        let mut calls = HashSet::new();
         for row in rows {
             let (number, line) = row?;
             let place = format!("{path}:{number}");
-            let mut record = parse_input(&line, &place)?;
+            let record = parse_input(&line, &place)?;
+            let source = index(target_input(&sources, &record, &place)?);
+            let call = (source, replay_facts(effective_facts(&header, &record)));
+            if matrix_calls.contains(&call) || !calls.insert(call.clone()) {
+                continue;
+            }
             let id = record.get("id").string().ok_or_else(|| format!("{place}: a case without an id"))?;
-            if matches!(record.get("facts"), Json::Object(_)) {
-                let input = input_fields(target_input(&sources, &record, &place)?);
-                let facts = replay_facts(&mut record);
-                explicit.push(format!(
-                    "{{\"id\":{},\"source\":{},{input},\"target\":{name},\"facts\":{facts}}}",
-                    json_text(&id),
-                    json_text(&place),
-                ));
-            }
-            if file == selection {
-                ids.push(id.clone());
-                if matches!(record.get("markdown"), Json::String(_)) {
-                    inline.insert(id, record);
-                }
-            }
+            additional.push((json_text(&id), json_text(&place), target.name, call));
         }
     }
-    ids.extend(with_media.into_iter().filter(|id| !ids.contains(id)).collect::<Vec<_>>());
-    let matrix = ids
-        .iter()
-        .map(|id| {
-            let value = inline.get(id).or_else(|| sources.get(id)).ok_or_else(|| format!("no input for {id}"))?;
-            let ids: Vec<_> = value.get("media").items().iter().filter_map(|item| item.get("id").units()).collect();
-            Ok((json_text(id), input_fields(value), items(&ids)))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let mut lines = vec!["{\"corpus\":\"gsx-projection\"}".to_owned()];
-    for target in TARGETS {
-        for facts in FACTS {
-            for (index, (id, input, items)) in matrix.iter().enumerate() {
-                let facts = match facts.strip_suffix('}') {
-                    Some(given) if facts != "{}" => {
-                        let placement = PLACEMENTS[index % PLACEMENTS.len()];
-                        format!("{given},\"placement\":\"{placement}\",\"items\":[{items}]}}")
-                    }
-                    _ => facts.to_owned(),
-                };
-                lines.push(format!("{{\"id\":{id},{input},\"target\":\"{}\",\"facts\":{facts}}}", target.name));
+    let mut texts = vec![""; inputs.len()];
+    for (input, &index) in &inputs {
+        texts[index] = input;
+    }
+    let count = TARGETS.len() * matrix.len() + additional.len();
+    generated_rows(out, "gsx-projection", count, |rows| {
+        for target in TARGETS {
+            for (id, source, facts) in &matrix {
+                let input = texts[*source];
+                writeln!(rows, "{{\"id\":{id},{input},\"target\":\"{}\",\"facts\":{facts}}}", target.name)?;
             }
         }
-    }
-    lines.extend(explicit);
-    write_lines(out, lines)
+        for (id, place, name, (source, facts)) in additional {
+            let input = texts[source];
+            writeln!(rows, "{{\"id\":{id},\"source\":{place},{input},\"target\":\"{name}\",\"facts\":{facts}}}")?;
+        }
+        Ok(())
+    })
+}
+
+fn generated_rows(
+    out: &Path,
+    corpus: &str,
+    count: usize,
+    write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
+) -> Result {
+    let mut writer = BufWriter::new(File::create(out).map_err(at(out.display()))?);
+    writeln!(writer, "{{\"cases\":{count},\"corpus\":\"{corpus}\"}}")
+        .and_then(|()| write(&mut writer))
+        .and_then(|()| writer.flush())
+        .map_err(at(out.display()))
 }
 
 fn input_fields(input: &Json) -> String {
@@ -508,8 +562,11 @@ fn input_fields(input: &Json) -> String {
     format!("\"markdown\":{markdown},\"media\":{media}")
 }
 
-fn replay_facts(record: &mut Json) -> String {
-    let facts = record.get_mut("facts").expect("a case with explicit facts");
+fn replay_facts(facts: &Json) -> String {
+    if matches!(facts, Json::Null) {
+        return "{}".to_owned();
+    }
+    let mut facts = facts.clone();
     if let Some(Json::Array(items)) = facts.get_mut("items") {
         for item in items {
             if let Json::Object(entries) = item {
@@ -525,10 +582,12 @@ fn replay_facts(record: &mut Json) -> String {
     facts.encoded()
 }
 
-fn items(ids: &[&[u16]]) -> String {
+fn items(input: &Json) -> String {
     const FORMATS: [&str; 4] = ["image", "gif", "video", "audio"];
-    let items: Vec<String> = ids
+    let media = input.get("media").items();
+    let items: Vec<String> = media
         .iter()
+        .filter_map(|item| item.get("id").units())
         .enumerate()
         .map(|(index, id)| {
             let alt = if index % 2 == 0 { format!("\"Alt {index}\"") } else { "null".to_owned() };
@@ -588,45 +647,71 @@ fn first_lone_surrogate(units: &[u16]) -> u32 {
     units.len() as u32
 }
 
-pub fn compare(binding: &str, cases: &[Case], out: &Path, skips_ill_formed: bool) -> Result {
-    let text = read(out)?;
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.len() != cases.len() {
-        return Err(format!("{binding}: {} lines for {} cases", lines.len(), cases.len()));
-    }
-    let mut failures = Vec::new();
+pub fn compare(binding: &str, expected: &Path, out: &Path, skips_ill_formed: bool) -> Result {
+    let expected_rows = BufReader::new(File::open(expected).map_err(at(expected.display()))?).lines();
+    let mut actual_rows = BufReader::new(File::open(out).map_err(at(out.display()))?).lines();
+    let mut counts = [0; 5];
     let mut skipped = 0;
-    for (case, line) in cases.iter().zip(&lines) {
-        if skips_ill_formed && !case.well_formed {
-            if *line == "-" {
+    let mut cases = 0;
+    let mut lines = 0;
+    let mut failures = 0;
+    let mut shown = Vec::new();
+    for row in expected_rows {
+        cases += 1;
+        let row = row.map_err(at(expected.display()))?;
+        let (metadata, wire) =
+            row.split_once('\t').ok_or_else(|| format!("{}:{cases}: missing wire output", expected.display()))?;
+        let (id, operation, well_formed): (String, usize, bool) =
+            serde_json::from_str(metadata).map_err(|error| format!("{}:{cases}: {error}", expected.display()))?;
+        let count = counts
+            .get_mut(operation)
+            .ok_or_else(|| format!("{}:{cases}: unknown operation {operation}", expected.display()))?;
+        let skip = skips_ill_formed && !well_formed;
+        let want = if skip { "-" } else { wire };
+        let actual = actual_rows.next().transpose().map_err(at(out.display()))?;
+        lines += usize::from(actual.is_some());
+        if actual.as_deref() == Some(want) {
+            if skip {
                 skipped += 1;
             } else {
-                failures.push(format!("{}: ill-formed input, expected a skip, got {line}", case.id));
+                *count += 1;
             }
-        } else if *line != case.expected {
-            failures.push(format!("{}:\n  rust   {}\n  {binding:<6} {line}", case.id, case.expected));
+        } else {
+            failures += 1;
+            if shown.len() < 10 {
+                let actual = actual.as_deref().unwrap_or("<missing line>");
+                shown.push(format!("{id}:\n  rust   {want}\n  {binding:<6} {actual}"));
+            }
         }
     }
-    if !failures.is_empty() {
-        let shown = failures.iter().take(10).cloned().collect::<Vec<_>>().join("\n");
-        return Err(format!("{binding}: {} of {} cases differ from Rust:\n{shown}", failures.len(), cases.len()));
+    for extra in actual_rows {
+        let extra = extra.map_err(at(out.display()))?;
+        lines += 1;
+        failures += 1;
+        if shown.len() < 10 {
+            shown.push(format!("{binding}:{lines}: extra line {extra}"));
+        }
     }
-    let count = |operation| {
-        cases.iter().filter(|case| case.operation == operation && (case.well_formed || !skips_ill_formed)).count()
-    };
+    if failures != 0 {
+        return Err(format!(
+            "{binding}: {lines} lines for {cases} cases, mismatch count {failures}:\n{}",
+            shown.join("\n")
+        ));
+    }
     println!(
         "{binding}: {} parse, {} serialize, {} projection, {} media rule and {} target listing cases byte-identical to \
          Rust{}",
-        count(Operation::Parse),
-        count(Operation::Serialize),
-        count(Operation::Project),
-        count(Operation::Media),
-        count(Operation::Targets),
+        counts[Operation::Parse as usize],
+        counts[Operation::Serialize as usize],
+        counts[Operation::Project as usize],
+        counts[Operation::Media as usize],
+        counts[Operation::Targets as usize],
         if skipped > 0 { format!(", {skipped} ill-formed lines skipped") } else { String::new() }
     );
     Ok(())
 }
 
+#[derive(Clone)]
 enum Json {
     Null,
     Bool(bool),
@@ -704,7 +789,9 @@ impl Json {
             }
             Json::Object(entries) => {
                 out.push('{');
-                for (index, (name, value)) in entries.iter().enumerate() {
+                let mut sorted: Vec<_> = entries.iter().collect();
+                sorted.sort_unstable_by_key(|(name, _)| name);
+                for (index, (name, value)) in sorted.into_iter().enumerate() {
                     if index != 0 {
                         out.push(',');
                     }
@@ -821,5 +908,145 @@ impl Parser<'_> {
                 other => u16::from(other),
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{TempDir, capture};
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    fn temp_dir() -> Result<TempDir> {
+        let template = std::env::temp_dir().join("gsx-corpus.XXXXXXXX");
+        Ok(TempDir(capture(Command::new("mktemp").arg("-d").arg(template))?.into()))
+    }
+
+    #[test]
+    fn counts_every_difference_and_checks_swift_skips() -> Result {
+        let dir = temp_dir()?;
+        let expected = dir.0.join("expected.tsv");
+        let actual = dir.0.join("actual.jsonl");
+        let mut writer = BufWriter::new(File::create(&expected).map_err(at(expected.display()))?);
+        for index in 1..=11 {
+            Case {
+                id: format!("case-{index}"),
+                expected: "true".to_owned(),
+                well_formed: index != 11,
+                operation: Operation::Parse,
+            }
+            .write(&mut writer)
+            .map_err(at(expected.display()))?;
+        }
+        writer.flush().map_err(at(expected.display()))?;
+        let check = |text: &str, skip| {
+            crate::write(&actual, text)?;
+            compare("test", &expected, &actual, skip)
+        };
+        let ten = "true\n".repeat(10);
+        check(&format!("{ten}true\n"), false)?;
+        check(&format!("{ten}-\n"), true)?;
+        let missing = check(&ten, false).unwrap_err();
+        assert!(missing.contains("10 lines for 11 cases, mismatch count 1:") && missing.contains("case-11:"));
+        let extra = check(&format!("{ten}true\nextra\n"), false).unwrap_err();
+        assert!(extra.contains("12 lines for 11 cases, mismatch count 1:") && extra.contains("extra line extra"));
+        let mismatched = check(&"false\n".repeat(11), false).unwrap_err();
+        assert!(
+            mismatched.contains("mismatch count 11:")
+                && mismatched.contains("case-10:")
+                && !mismatched.contains("case-11:")
+        );
+        let misplaced = check(&format!("-\n{ten}"), true).unwrap_err();
+        assert!(
+            misplaced.contains("mismatch count 2:") && misplaced.contains("case-1:") && misplaced.contains("case-11:")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn inherited_items_get_defaults_and_preserve_order() -> Result {
+        let header = parse_record(r#"{"facts":{"items":[{"id":"b","inline":true},{"id":"a"}]}}"#, "header")?;
+        let facts = parse_record(r#"{"facts":null}"#, "row")?;
+        let expected =
+            r#"{"items":[{"id":"b","inline":true,"spoiler":false},{"id":"a","inline":false,"spoiler":false}]}"#;
+        assert_eq!(replay_facts(effective_facts(&header, &facts)), expected);
+        let explicit = parse_record(
+            r#"{"facts":{"items":[{"spoiler":false,"inline":true,"id":"b"},{"inline":false,"id":"a"}]}}"#,
+            "row",
+        )?;
+        assert_eq!(replay_facts(effective_facts(&header, &explicit)), expected);
+        Ok(())
+    }
+
+    #[test]
+    fn replays_distinct_effective_calls_in_target_order() -> Result {
+        let dir = temp_dir()?;
+        let targets = dir.0.join("targets");
+        fs::create_dir(&targets).map_err(at(targets.display()))?;
+        let input = dir.0.join("document.jsonl");
+        let id = "5b86f9a386c1cf8b";
+        let text = "    a\ta\n    ὐ\ta\n";
+        crate::write(&input, &format!("{{}}\n{}\n", json!({ "id": id, "markdown": text })))?;
+        let selection = targets.join("x-plain.jsonl");
+        let selected = json!({ "id": id });
+        let trailing = json!({ "id": "trailing", "markdown": "trailing" });
+        crate::write(&selection, &format!("{{\"target\":\"x-plain\"}}\n{selected}\n{selected}\n{trailing}\n"))?;
+
+        let mut expected = Vec::new();
+        for name in ["instagram-plain", "telegram-entities", "tiktok-plain"] {
+            let relative = format!("testdata/corpus/targets/{name}.jsonl");
+            let path = crate::root().join(relative);
+            let (header, rows) = corpus_rows(&path)?;
+            let mut fixture = format!("{header}\n");
+            for row in rows {
+                let (_, line) = row?;
+                let record = parse_input(&line, name)?;
+                match (name, record.get("id").string().as_deref()) {
+                    ("instagram-plain", Some(case @ ("markers-capped" | "markers-at-cap"))) => {
+                        expected.push(json!([name, case, record.get("markdown").string(), [], {}]));
+                    }
+                    (_, Some(case)) if case == id => {}
+                    _ => continue,
+                }
+                writeln!(fixture, "{}}}", case_input(&line)).unwrap();
+            }
+            if name == "tiktok-plain" {
+                fixture.push_str(
+                    r#"{"id":"override","markdown":"other","facts":{}}
+{"id":"override","markdown":"other","facts":null}
+{"id":"override","markdown":"other","facts":{"items":[]}}"#,
+                );
+            }
+            crate::write(&targets.join(format!("{name}.jsonl")), &fixture)?;
+        }
+        assert_eq!(expected.len(), 2);
+        expected.extend([
+            json!(["telegram-entities", id, text, [], { "captionLimit": 1024, "entitiesAllowed": true }]),
+            json!(["tiktok-plain", id, text, [], { "media": "video" }]),
+            json!(["tiktok-plain", "override", "other", [], {}]),
+            json!(["tiktok-plain", "override", "other", [], { "media": "video" }]),
+            json!(["tiktok-plain", "override", "other", [], { "items": [] }]),
+        ]);
+        let out = dir.0.join("projection.jsonl");
+        projection(&[input], &selection, &out)?;
+        let (header, rows) = corpus_rows(&out)?;
+        let mut actual = Vec::new();
+        let mut placements = Vec::new();
+        let mut count = 0;
+        for row in rows {
+            let (_, line) = row?;
+            let r: Value = serde_json::from_str(&line).map_err(at(out.display()))?;
+            count += 1;
+            if r.get("source").is_some() {
+                actual.push(json!([r["target"], r["id"], r["markdown"], r["media"], r["facts"]]));
+            } else if r["target"] == "x-plain" && !r["facts"]["placement"].is_null() {
+                placements.push(json!([r["id"], r["facts"]["placement"]]));
+            }
+        }
+        assert_eq!(parse_record(&header, "header")?.get("cases").number(), Some(count));
+        assert_eq!(actual, expected);
+        assert_eq!(placements, [json!([id, "post"]), json!([id, "reel"]), json!(["trailing", "story"])]);
+        Ok(())
     }
 }

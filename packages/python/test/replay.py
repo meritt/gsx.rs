@@ -1,6 +1,9 @@
 import json
+import os
 import re
 import sys
+from types import SimpleNamespace
+from typing import get_args
 
 import gsx
 
@@ -91,6 +94,10 @@ def entity_formats(fields):
 
 
 def main(out, files):
+    expected = set(json.loads(os.environ["GSX_REPLAY_WHEN"]))
+    actual = set(get_args(gsx.When))
+    if actual != expected:
+        raise AssertionError(f"When differs from schema: missing {expected - actual}, extra {actual - expected}")
     names = [target.name for target in gsx.targets()]
     if "x-plain" not in names:
         raise AssertionError("targets() lists " + repr(names))
@@ -140,6 +147,24 @@ def main(out, files):
             return next(self.values)
 
     one = gsx.project_json("", "x-plain", gsx.Facts(items=[item]))
+
+    def mutating_items():
+        earlier = SimpleNamespace(**vars(item))
+        earlier.id = "bad id"
+        yield earlier
+        earlier.id = item.id
+
+    def failing_items():
+        yield object()
+        raise RuntimeError("late iterator failure")
+
+    assert gsx.project_json("", "x-plain", gsx.Facts(items=mutating_items())) == one
+    try:
+        gsx.project_json("", "x-plain", gsx.Facts(items=failing_items()))
+        raise AssertionError("project_json ignored a late iterator failure")
+    except RuntimeError as error:
+        if str(error) != "late iterator failure":
+            raise
     for reported in (None, 1025):
         assert gsx.project_json("", "x-plain", gsx.Facts(items=OneShot(reported, [item]))) == one
     long = [item] * 1026 + [gsx.MediaFact("bad id", "image")]
@@ -192,63 +217,72 @@ def main(out, files):
     empty = gsx.project_json(text, "x-plain", gsx.Facts(items=[]), media)
     assert empty == gsx.project_json(text, "x-plain", gsx.Facts(items=iter(())), media)
     assert empty != gsx.project_json(text, "x-plain", gsx.Facts(), media)
-    lines = []
+    with open(out, "w", encoding="utf-8") as handle:
+        for row in replay(files):
+            print(row, file=handle)
+
+
+def records(files):
     for path in files:
-        with open(path, encoding="utf-8") as handle:
-            cases = [json.loads(line) for line in handle.read().split("\n")[1:] if line]
-        for case in cases:
-            if case.get("targets"):
-                lines.append(listing())
-                continue
-            if "mediaRule" in case or "mediaId" in case:
-                lines.append(media_rule(case))
-                continue
-            markdown = case["markdown"]
-            media = [gsx.Media(item["id"], item.get("cover")) for item in case["media"]]
-            target = case.get("target")
-            given = dict(case.get("facts", {}))
-            listed = given.pop("items", None)
-            items = None if listed is None else tuple(gsx.MediaFact(**item) for item in listed)
-            facts = gsx.Facts(items=items, **{FACTS[key]: value for key, value in given.items()})
-            try:
-                raw = gsx.project_json(markdown, target, facts, media) if target else gsx.parse_json(markdown, media)
-            except gsx.InternalError as error:
-                if not target:
-                    raise
-                lines.append(json.dumps({"refused": str(error)}, separators=(",", ":")))
-                continue
+        with open(path, encoding="utf-8", newline="\n") as handle:
+            next(handle, None)
+            for line in handle:
+                if line.strip():
+                    yield json.loads(line)
+
+
+def replay(files):
+    for case in records(files):
+        if case.get("targets"):
+            yield listing()
+            continue
+        if "mediaRule" in case or "mediaId" in case:
+            yield media_rule(case)
+            continue
+        markdown = case["markdown"]
+        media = [gsx.Media(item["id"], item.get("cover")) for item in case["media"]]
+        target = case.get("target")
+        given = dict(case.get("facts", {}))
+        listed = given.pop("items", None)
+        items = None if listed is None else tuple(gsx.MediaFact(**item) for item in listed)
+        facts = gsx.Facts(items=items, **{FACTS[key]: value for key, value in given.items()})
+        try:
+            raw = gsx.project_json(markdown, target, facts, media) if target else gsx.parse_json(markdown, media)
+        except gsx.InternalError as error:
+            if not target:
+                raise
+            yield json.dumps({"refused": str(error)}, separators=(",", ":"))
+            continue
+        wire = json.loads(raw)
+        try:
+            if target:
+                projection = gsx.project(markdown, target, facts, media)
+                if "projection" not in wire:
+                    raise AssertionError("project returned a projection for " + raw)
+                if projection.diagnostics != gsx.parse(markdown, media).diagnostics:
+                    raise AssertionError("project diagnostics differ from parse for " + raw)
+                if entity_formats(projection.fields) != entity_formats(wire["projection"]["fields"]):
+                    raise AssertionError("entity formats differ for " + raw)
+            else:
+                document = gsx.parse(markdown, media)
+                if "document" not in wire:
+                    raise AssertionError("parse returned a document for " + raw)
+                if time_formats(document.children) != time_formats(wire["document"]["children"]):
+                    raise AssertionError("datetime formats differ for " + raw)
+        except gsx.ParseError as error:
+            if error.code != wire.get("error", {}).get("code"):
+                raise
+        yield raw
+        if not target:
+            raw = gsx.serialize_json(markdown, media)
             wire = json.loads(raw)
             try:
-                if target:
-                    projection = gsx.project(markdown, target, facts, media)
-                    if "projection" not in wire:
-                        raise AssertionError("project returned a projection for " + raw)
-                    if projection.diagnostics != gsx.parse(markdown, media).diagnostics:
-                        raise AssertionError("project diagnostics differ from parse for " + raw)
-                    if entity_formats(projection.fields) != entity_formats(wire["projection"]["fields"]):
-                        raise AssertionError("entity formats differ for " + raw)
-                else:
-                    document = gsx.parse(markdown, media)
-                    if "document" not in wire:
-                        raise AssertionError("parse returned a document for " + raw)
-                    if time_formats(document.children) != time_formats(wire["document"]["children"]):
-                        raise AssertionError("datetime formats differ for " + raw)
+                if gsx.serialize(markdown, media) != wire.get("serialized"):
+                    raise AssertionError("serialize differs for " + raw)
             except gsx.ParseError as error:
                 if error.code != wire.get("error", {}).get("code"):
                     raise
-            lines.append(raw)
-            if not target:
-                raw = gsx.serialize_json(markdown, media)
-                wire = json.loads(raw)
-                try:
-                    if gsx.serialize(markdown, media) != wire.get("serialized"):
-                        raise AssertionError("serialize differs for " + raw)
-                except gsx.ParseError as error:
-                    if error.code != wire.get("error", {}).get("code"):
-                        raise
-                lines.append(raw)
-    with open(out, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
+            yield raw
 
 
 if __name__ == "__main__":

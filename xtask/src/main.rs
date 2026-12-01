@@ -1,6 +1,7 @@
 mod corpus;
 
 use std::fmt::Display;
+use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -310,15 +311,15 @@ fn replay(bindings: &[&str]) -> Result {
     }
     let replay = Replay::prepare()?;
     for binding in bindings {
-        let out = replay_staging(binding);
+        let out = replay_staging().join(binding);
         fresh_dir(&out)?;
         check_package(binding, &build_package(binding, &out)?, Some(&replay))?;
     }
     Ok(())
 }
 
-fn replay_staging(binding: &str) -> PathBuf {
-    root().join("target/staging/replay").join(binding)
+fn replay_staging() -> PathBuf {
+    root().join("target/staging/replay")
 }
 
 fn build_npm(out: &Path) -> Result<String> {
@@ -444,7 +445,7 @@ fn pin(check: bool, archive: Option<&Path>) -> Result {
     let archive = match archive {
         Some(path) if path.is_dir() => path.join(&name),
         Some(path) => path.to_owned(),
-        None => replay_staging("swift").join(&name),
+        None => replay_staging().join("swift").join(&name),
     };
     if archive.file_name().and_then(|name| name.to_str()) != Some(&name) || !archive.is_file() {
         return Err(format!("{}: expected the Swift archive {name}", archive.display()));
@@ -486,48 +487,66 @@ fn pin_swift(text: &str, url: &str, checksum: &str) -> Result<String> {
     Ok(pinned.join("\n") + "\n")
 }
 
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(&self.0) {
+            eprintln!("{}: {error}", self.0.display());
+        }
+    }
+}
+
 struct Replay {
-    dir: PathBuf,
+    dir: TempDir,
+    _lock: File,
     inputs: Vec<PathBuf>,
-    cases: Vec<corpus::Case>,
+    expected: PathBuf,
 }
 
 impl Replay {
     fn prepare() -> Result<Self> {
-        let dir = capture(Command::new("mktemp").arg("-d").arg(env::temp_dir().join("gsx-replay.XXXXXXXX")))?;
-        let mut replay = Self { dir: dir.into(), inputs: Vec::new(), cases: Vec::new() };
+        let staging = replay_staging();
+        fs::create_dir_all(&staging).map_err(at(staging.display()))?;
+        let path = staging.join("run.lock");
+        let lock = File::create(&path).map_err(at(path.display()))?;
+        lock.try_lock().map_err(at(format_args!("{}: another replay is running", path.display())))?;
+        let dir = TempDir(staging.join("run"));
+        fresh_dir(&dir.0)?;
+        let expected = dir.0.join("expected.tsv");
         let original = CORPUS.map(|file| root().join(file));
         let [projection, media, sizes, limits, ceilings] =
-            ["projection", "media", "sizes", "limits", "ceilings"].map(|name| replay.dir.join(format!("{name}.jsonl")));
+            ["projection", "media", "sizes", "limits", "ceilings"].map(|name| dir.0.join(format!("{name}.jsonl")));
         corpus::projection(&original, &root().join(SELECTION), &projection)?;
         corpus::media(&media)?;
         corpus::sizes(&sizes)?;
         corpus::limits(&limits)?;
         corpus::ceilings(&ceilings)?;
-        replay.inputs.extend(original);
-        replay.inputs.extend([projection, media, sizes, limits, ceilings]);
-        replay.cases = corpus::load(&replay.inputs)?;
-        Ok(replay)
+        let mut inputs = Vec::from(original);
+        inputs.extend([projection, media, sizes, limits, ceilings]);
+        corpus::expectations(&inputs, &expected)?;
+        Ok(Self { dir, _lock: lock, inputs, expected })
     }
 
     fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut command = Command::new(program);
-        command.env("TMPDIR", &self.dir);
+        command.env("TMPDIR", &self.dir.0);
         command
     }
 }
 
-impl Drop for Replay {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.dir) {
-            eprintln!("{}: {error}", self.dir.display());
-        }
-    }
+fn schema_when() -> Result<String> {
+    let schema = read_json(&root().join("schema/gsx-1.schema.json"))?;
+    let when = schema
+        .pointer("/$defs/target/properties/features/items/properties/conditions/items/properties/when/enum")
+        .filter(|value| value.as_array().is_some_and(|items| !items.is_empty() && items.iter().all(Value::is_string)))
+        .ok_or("schema When enum must be a nonempty array of strings")?;
+    Ok(when.to_string())
 }
 
 fn check_npm(tgz: &Path, replay: &Replay) -> Result {
     let root = root();
-    let consumer = replay.dir.join("npm");
+    let consumer = replay.dir.0.join("npm");
     fresh_dir(&consumer)?;
     write(&consumer.join("package.json"), "{ \"private\": true, \"type\": \"module\" }\n")?;
     run(replay.command("pnpm").args(["add", "--offline", "--ignore-scripts"]).arg(tgz).current_dir(&consumer))?;
@@ -539,6 +558,7 @@ fn check_npm(tgz: &Path, replay: &Replay) -> Result {
     }
     let types = consumer.join("replay.ts");
     copy(&npm.join("test/replay.ts"), &types)?;
+    write(&consumer.join("schema-when.d.ts"), &format!("export type ExpectedWhen = {}[number];\n", schema_when()?))?;
     run(replay.command("pnpm").args(["install", "--frozen-lockfile", "--ignore-scripts"]).current_dir(&tools))?;
     run(replay
         .command("pnpm")
@@ -546,16 +566,16 @@ fn check_npm(tgz: &Path, replay: &Replay) -> Result {
         .arg(types)
         .current_dir(&tools))?;
     copy(&npm.join("test/browser.mjs"), &consumer.join("browser.mjs"))?;
-    run(replay.command("node").arg("browser.mjs").current_dir(&consumer))?;
+    run(Command::new("node").arg("browser.mjs").current_dir(&consumer))?;
     copy(&npm.join("test/replay.mjs"), &consumer.join("replay.mjs"))?;
     let out = consumer.join("replay.jsonl");
     run(replay.command("node").arg("replay.mjs").arg(&out).args(&replay.inputs).current_dir(&consumer))?;
-    corpus::compare("npm", &replay.cases, &out, false)
+    corpus::compare("npm", &replay.expected, &out, false)
 }
 
 fn check_swift(zip: &Path, replay: &Replay) -> Result {
     let root = root();
-    let consumer = replay.dir.join("swift");
+    let consumer = replay.dir.0.join("swift");
     fresh_dir(&consumer)?;
     run(replay
         .command(python())
@@ -575,7 +595,7 @@ fn check_swift(zip: &Path, replay: &Replay) -> Result {
         .arg("App")
         .arg(&out)
         .args(&replay.inputs))?;
-    corpus::compare("swift", &replay.cases, &out, true)
+    corpus::compare("swift", &replay.expected, &out, true)
 }
 
 fn check_python(wheel: &Path, replay: &Replay) -> Result {
@@ -594,7 +614,7 @@ fn check_python(wheel: &Path, replay: &Replay) -> Result {
 
 fn replay_python(wheel: &Path, replay: &Replay, runtime: &Path, consumer: &str) -> Result {
     let root = root();
-    let consumer = replay.dir.join(consumer);
+    let consumer = replay.dir.0.join(consumer);
     fresh_dir(&consumer)?;
     let venv = consumer.join("venv");
     run(replay.command(runtime).args(["-m", "venv"]).arg(&venv))?;
@@ -602,8 +622,14 @@ fn replay_python(wheel: &Path, replay: &Replay, runtime: &Path, consumer: &str) 
     run(replay.command(&python).args(["-m", "pip", "install", "--quiet", "--no-index", "--no-deps"]).arg(wheel))?;
     copy(&root.join("packages/python/test/replay.py"), &consumer.join("replay.py"))?;
     let out = consumer.join("replay.jsonl");
-    run(replay.command(&python).arg("-I").arg(consumer.join("replay.py")).arg(&out).args(&replay.inputs))?;
-    corpus::compare(&format!("python ({})", runtime.display()), &replay.cases, &out, false)
+    run(replay
+        .command(&python)
+        .env("GSX_REPLAY_WHEN", schema_when()?)
+        .arg("-I")
+        .arg(consumer.join("replay.py"))
+        .arg(&out)
+        .args(&replay.inputs))?;
+    corpus::compare(&format!("python ({})", runtime.display()), &replay.expected, &out, false)
 }
 
 fn python() -> PathBuf {

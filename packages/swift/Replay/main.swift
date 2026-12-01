@@ -8,10 +8,11 @@ struct Case: Decodable {
     let facts: GSX.Facts?
 }
 
-struct MediaRule: Decodable {
+struct CaseHeader: Decodable {
     let mediaRule: Bool?
     let mediaId: String?
     let targets: Bool?
+    let target: String?
 }
 
 func quoted(_ text: String) -> String {
@@ -110,7 +111,7 @@ do {
 
 let pattern = try NSRegularExpression(pattern: GSX.mediaIdPattern)
 
-func mediaRule(_ record: MediaRule) throws -> String {
+func mediaRule(_ record: CaseHeader) throws -> String {
     guard let id = record.mediaId else {
         let quoted = String(decoding: try JSONEncoder().encode(GSX.mediaIdPattern), as: UTF8.self)
         return #"{"mediaIdMaxBytes":\#(GSX.mediaIdMaximumBytes),"mediaGroupMin":\#(GSX.mediaGroupMinimumCount),"#
@@ -128,25 +129,54 @@ guard let out = arguments.first, arguments.count > 1 else {
     exit(2)
 }
 
-var lines: [String] = []
+func records(in file: String, _ consume: (Data) throws -> Void) throws {
+    let input = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+    defer { try? input.close() }
+    var record = Data()
+    var header = true
+    func finishRecord() throws {
+        if header {
+            header = false
+        } else if !record.isEmpty {
+            try autoreleasepool { try consume(record) }
+        }
+        record.removeAll(keepingCapacity: true)
+    }
+    while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
+        var bytes = chunk[...]
+        while let newline = bytes.firstIndex(of: 0x0A) {
+            record.append(bytes[..<newline])
+            try finishRecord()
+            bytes = bytes[bytes.index(after: newline)...]
+        }
+        record.append(bytes)
+    }
+    if !record.isEmpty { try finishRecord() }
+}
+
+let url = URL(fileURLWithPath: out)
+try Data().write(to: url)
+let output = try FileHandle(forWritingTo: url)
+func emit(_ value: String) throws {
+    try output.write(contentsOf: Data((value + "\n").utf8))
+}
+
 let decoder = JSONDecoder()
 for file in arguments.dropFirst() {
-    let text = try String(contentsOfFile: file, encoding: .utf8)
-    for line in text.split(separator: "\n").dropFirst() {
-        if let record = try? decoder.decode(MediaRule.self, from: Data(line.utf8)), record.targets == true {
-            lines.append(try listing())
-            continue
+    try records(in: file) { line in
+        let header = try decoder.decode(CaseHeader.self, from: line)
+        if header.targets == true {
+            try emit(listing())
+            return
         }
-        if let record = try? decoder.decode(MediaRule.self, from: Data(line.utf8)),
-            record.mediaRule != nil || record.mediaId != nil
-        {
-            lines.append(try mediaRule(record))
-            continue
+        if header.mediaRule != nil || header.mediaId != nil {
+            try emit(mediaRule(header))
+            return
         }
-        guard let input = try? decoder.decode(Case.self, from: Data(line.utf8)) else {
-            lines.append("-")
-            if !line.contains(#""target":"#) { lines.append("-") }
-            continue
+        guard let input = try? decoder.decode(Case.self, from: line) else {
+            try emit("-")
+            if header.target == nil { try emit("-") }
+            return
         }
         let media = input.media
         let facts = input.facts ?? GSX.Facts()
@@ -155,8 +185,8 @@ for file in arguments.dropFirst() {
             json = try input.target.map { try GSX.projectJSON(input.markdown, target: $0, facts: facts, media: media) }
                 ?? GSX.parseJSON(input.markdown, media: media)
         } catch let error as GSX.InternalError where input.target != nil {
-            lines.append(#"{"refused":"\#(error.message)"}"#)
-            continue
+            try emit(#"{"refused":"\#(error.message)"}"#)
+            return
         }
         do {
             if let target = input.target {
@@ -181,7 +211,7 @@ for file in arguments.dropFirst() {
         } catch let error as GSX.ParseError {
             guard json.hasPrefix(#"{"error":{"code":"\#(error.code.rawValue)""#) else { fatalError("\(error) for \(json)") }
         }
-        lines.append(json)
+        try emit(json)
         if input.target == nil {
             let serialized = try GSX.serializeJSON(input.markdown, media: media)
             do {
@@ -194,8 +224,8 @@ for file in arguments.dropFirst() {
                     fatalError("\(error) for \(serialized)")
                 }
             }
-            lines.append(serialized)
+            try emit(serialized)
         }
     }
 }
-try (lines.joined(separator: "\n") + "\n").write(toFile: out, atomically: true, encoding: .utf8)
+try output.close()
