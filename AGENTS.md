@@ -128,109 +128,31 @@ Each package job on main uploads the archive it checked as a single immutable Ac
 
 ## Release
 
-1. Align the workspace, npm and Python manifests and both Cargo lockfiles. Update the fuzz lockfile with `cargo update -p gsx-core --manifest-path fuzz/Cargo.toml`.
-2. Review performance with `cargo xtask bench` and `cargo xtask bench --wasm`.
-3. Pin the Swift ZIP built by `cargo xtask replay swift` with `cargo xtask pin`, and merge to `main`.
-4. After main CI succeeds, push the annotated tag on that commit. The [Release workflow](.github/workflows/release.yml) publishes the commit's `release-set` without rebuilding it, then ships the npm tarball to GitHub Packages.
-
-Replace `RUN_ID` with the successful main CI run. A failed check means the pin needs a new commit on `main`.
+Align the workspace, npm and Python manifests and both Cargo lockfiles. Update the fuzz lockfile with `cargo update -p gsx-core --manifest-path fuzz/Cargo.toml`. Pin the Swift binary in the same change:
 
 ```bash
-pin_dir=$(mktemp -d)
-gh run download RUN_ID --repo meritt/gsx.rs --name release-set --dir "$pin_dir"
-cargo xtask pin --check "$pin_dir"
+cargo xtask replay swift
+cargo xtask pin target/staging/replay/swift
 ```
+
+Merge to `main`. After main CI succeeds, push an annotated tag on that commit:
 
 ```bash
 git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-`Publish` requires an annotated tag on a main commit whose CI succeeded. It checks the set's source, version, members, checksums and Swift pin, uploads the set to a draft, compares GitHub's asset digests with the files, publishes the release and verifies its GitHub attestation. `Ship` downloads the immutable release, verifies it again and ships the npm tarball.
+The [Release workflow](.github/workflows/release.yml) publishes the `release-set` built by main CI, verifies the immutable GitHub release and ships the npm package to GitHub Packages. It stops before publication if the set does not match the commit, the version or the Swift pin. After a failure, use **Re-run failed jobs**. Before publication an administrator can move the tag to a corrected commit after deleting the draft release. Publication fixes the tag permanently.
 
-Use **Re-run failed jobs** after a failure. `Publish` replaces files in an unfinished draft and leaves a published release unchanged. `Ship` accepts an existing identical package. The `Protect release tags` ruleset prevents other users from moving or deleting `v*` tags. Before publication an administrator can cancel the run, delete the draft and the tag, and tag a corrected commit. Publication fixes the tag permanently.
-
-### Owner-run registry shipments
-
-After `Publish` succeeds, use Bash, Python 3.10 or newer and a current GitHub CLI from the main checkout. Set `version` to the release version. The commands verify the immutable release and every downloaded file against its GitHub attestation.
+After the workflow succeeds, publish to npm, PyPI and crates.io:
 
 ```bash
-version=X.Y.Z
-release_dir=$(mktemp -d)
-gh release verify "v$version" --repo meritt/gsx.rs &&
-  gh release download "v$version" --repo meritt/gsx.rs --dir "$release_dir" \
-    --pattern 'gsx-*' --pattern SHA256SUMS --pattern release-manifest.json &&
-  for file in "$release_dir"/*; do
-    gh release verify-asset "v$version" "$file" --repo meritt/gsx.rs || break
-  done
-```
+gh release download vX.Y.Z --repo meritt/gsx.rs --pattern 'gsx-*' --dir /tmp/gsx-vX.Y.Z
 
-Proceed once every file is verified. Use the existing credentials for each registry and retain the verified directory. Preflight compares existing registry metadata and bytes, then prepares a private snapshot for any missing files. After an upload attempt, readback determines the result. If the registry takes time to expose an accepted upload, repeat `python3 xtask/publish.py readback CHANNEL "$release_dir" "$version"` with `npm`, `pypi` or `crate`. If a transient failure leaves files missing, rerun only that channel with the same verified directory. Resolve conflicts before retrying.
+pnpm publish /tmp/gsx-vX.Y.Z/gsx-vX.Y.Z-npm.tgz --access public --no-git-checks
+uv publish /tmp/gsx-vX.Y.Z/*.whl
 
-#### npmjs
-
-Publish the selected `@meritt/gsx-wasm` tarball with npm. Readback compares the version's `dist.integrity` and the downloaded tarball with the verified archive.
-
-```bash
-(
-  snapshot=$(mktemp -d) || exit
-  trap 'rm -rf -- "$snapshot"' EXIT
-  pending=$(python3 xtask/publish.py preflight npm "$release_dir" "$version" \
-    --snapshot "$snapshot") || exit
-  if [ -n "$pending" ]; then
-    command -v npm >/dev/null || exit
-    npm publish "$snapshot/$pending" --access public --ignore-scripts --fetch-retries=0 \
-      --registry=https://registry.npmjs.org --@meritt:registry=https://registry.npmjs.org || :
-    python3 xtask/publish.py readback npm "$snapshot" "$version"
-  fi
-)
-```
-
-#### PyPI
-
-Publish only the missing `gsx` wheels, even when the version already exists. Readback requires the five [release wheel platforms](xtask/wheel-platforms.txt), their registry SHA-256 values and the bytes served by PyPI. A different file at the same name or an extra distribution blocks the shipment.
-
-```bash
-(
-  snapshot=$(mktemp -d) || exit
-  trap 'rm -rf -- "$snapshot"' EXIT
-  pending=$(python3 xtask/publish.py preflight pypi "$release_dir" "$version" \
-    --snapshot "$snapshot") || exit
-  if [ -n "$pending" ]; then
-    command -v uv >/dev/null || exit
-    wheels=()
-    while IFS= read -r name; do
-      wheels+=("$snapshot/$name")
-    done <<< "$pending"
-    uv publish --no-config --publish-url https://upload.pypi.org/legacy/ \
-      --check-url https://pypi.org/simple/ "${wheels[@]}" || :
-    python3 xtask/publish.py readback pypi "$snapshot" "$version"
-  fi
-)
-```
-
-#### crates.io
-
-Build produces and verifies `gsx-core` with `cargo package -p gsx-core --locked`. The pinned Cargo CLI packages again during `cargo publish`. Use the [Cargo Registry Web API](https://doc.rust-lang.org/cargo/reference/registry-web-api.html#publish) to send the selected archive. The offline encoder checks the archived Cargo name and version, then appends the original `.crate` bytes to the metadata frame. The upload prompts for the existing crates.io publish token. Readback checks the exact version's sparse-index `cksum` and downloads the `.crate` from the registry CDN for byte comparison.
-
-```bash
-(
-  snapshot=$(mktemp -d) || exit
-  trap 'rm -rf -- "$snapshot"' EXIT
-  pending=$(python3 xtask/publish.py preflight crate "$release_dir" "$version" \
-    --snapshot "$snapshot") || exit
-  if [ -n "$pending" ]; then
-    command -v curl >/dev/null || exit
-    set +x
-    IFS= read -rs -p 'crates.io publish token: ' crate_token || exit
-    printf '\n' >&2
-    printf 'Authorization: %s\n' "$crate_token" |
-      curl --disable --fail-with-body --silent --show-error --max-time 120 \
-        --request PUT --user-agent 'gsx-release (https://github.com/meritt/gsx.rs)' \
-        --header @- --header 'Content-Type: application/octet-stream' \
-        --header 'Accept: application/json' --data-binary "@$snapshot/crate-request" \
-        https://crates.io/api/v1/crates/new || :
-    python3 xtask/publish.py readback crate "$snapshot" "$version"
-  fi
-)
+git checkout vX.Y.Z
+cargo publish -p gsx-core --locked
+git switch main
 ```
