@@ -1213,25 +1213,25 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 
 ## Performance
 
-Parse medians for v0.2.0 on Apple M1 Pro, macOS 27.2, rustc 1.99.1 and Node.js 26.13.0. Wasm calls include JSON encoding and decoding. Full [native](testdata/bench/baseline/gsx-615cd7b.md) and [Wasm](testdata/bench/baseline/gsx-wasm-615cd7b.md) reports include input outcomes and memory measurements.
+Parse medians for v0.3.4 on Apple M1 Pro, macOS 27.2, rustc 1.100.1 and Node.js 26.13.1. Wasm calls include JSON encoding and decoding. Full [native](testdata/bench/baseline/gsx-8512cf5.md) and [Wasm](testdata/bench/baseline/gsx-wasm-8512cf5.md) reports include input outcomes and memory measurements.
 
 | Case | UTF-16 units | Native, ms | Wasm in Node.js, ms | Native peak heap, MiB |
 | --- | ---: | ---: | ---: | ---: |
-| 91 typical posts | 112,950 | 1.52 | 3.56 | 0.2 |
-| Long document, 4k | 3,850 | 0.43 | 1.24 | 0.5 |
-| Long document, 32k | 32,450 | 3.54 | 9.34 | 4.0 |
-| Long document, 128k | 130,900 | 14.95 | 37.36 | 16.1 |
-| Prose, 128k | 131,057 | 1.99 | 3.79 | 0.9 |
-| 16,383 ATX headings | 65,532 | 17.99 | 45.27 | 31.4 |
-| 8,192 nested list items | 40,960 | 17.68 | 47.20 | 24.2 |
-| 8,191 setext headings | 32,764 | 14.22 | 34.82 | 17.8 |
-| 2,000 quotes, 31 levels deep | 128,000 | 14.72 | 33.55 | 42.6 |
-| 21,844 unclosed `<?` | 65,535 | 2.43 | 7.31 | 4.6 |
-| 40,000 `*a`, rejected | 120,000 | 0.59 | 0.81 | 0.7 |
+| 91 typical posts | 112,952 | 1.43 | 3.79 | 0.1 |
+| Long document, 4k | 3,857 | 0.37 | 1.21 | 0.4 |
+| Long document, 32k | 32,509 | 3.13 | 9.31 | 3.5 |
+| Long document, 128k | 130,587 | 13.0 | 35.9 | 14.1 |
+| Prose, 128k | 131,057 | 2.11 | 3.77 | 0.9 |
+| 16,383 ATX headings | 65,532 | 16.2 | 45.2 | 23.9 |
+| 8,192 nested list items | 40,960 | 15.1 | 46.2 | 22.2 |
+| 8,191 setext headings | 32,764 | 12.0 | 34.5 | 12.5 |
+| 2,000 quotes, 31 levels deep | 128,000 | 11.0 | 30.7 | 28.4 |
+| 21,844 unclosed `<?` | 65,535 | 2.47 | 7.15 | 3.1 |
+| 40,000 `*a`, rejected | 120,000 | 0.60 | 0.83 | 0.5 |
 
-Native projection medians for the 128k document: `telegram-html-rich` 10.28 ms, `facebook-plain` 4.93 ms, `x-plain` 1.99 ms. Per-target results are in the native report.
+Native projection medians for the 128k document: `telegram-html-rich` 7.31 ms, `facebook-plain` 5.09 ms, `x-plain` 2.20 ms. Per-target results are in the native report.
 
-`gsx.wasm` is 356,047 bytes with `gzip -9`. Cold load is 3.52 ms; the first parse is 5.36 ms. Reproduce with `cargo xtask bench` and `cargo xtask bench --wasm`.
+`gsx.wasm` is 374,610 bytes with `gzip -9`. Cold load is 3.82 ms; the first parse is 4.89 ms. Reproduce with `cargo xtask bench` and `cargo xtask bench --wasm`.
 
 ## Reference
 
