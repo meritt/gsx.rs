@@ -1,6 +1,6 @@
 use std::ops::Range as Span;
 
-use crate::document::Range;
+use crate::document::{OriginKind, Range};
 
 use super::change::Feature;
 use super::table::{Escape, Style};
@@ -65,8 +65,17 @@ pub struct Styled {
     pub value: Option<String>,
     pub format: Option<&'static str>,
     pub span: Span<usize>,
-    pub source: Option<(Feature, Range)>,
+    pub source: Option<(Feature, Option<Range>)>,
     pub decoration: bool,
+    pub fragment: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Origin {
+    pub rendered: Span<usize>,
+    pub source: Range,
+    pub(crate) kind: OriginKind,
+    pub(crate) partial: bool,
 }
 
 #[derive(Debug, Default)]
@@ -78,7 +87,7 @@ pub struct Written {
     pub prefixes: Vec<Span<usize>>,
     pub eligible: Vec<Span<usize>>,
     pub suffix: Option<Span<usize>>,
-    pub origins: Vec<(Span<usize>, Range)>,
+    pub(super) origins: Vec<Origin>,
     pub groups: Vec<Span<usize>>,
 }
 
@@ -96,7 +105,7 @@ impl Written {
         self.prefixes.retain_mut(|span| clamp(span));
         self.eligible.retain_mut(|span| clamp(span));
         self.suffix = self.suffix.take().and_then(|mut span| clamp(&mut span).then_some(span));
-        self.origins.retain_mut(|(span, _)| clamp(span));
+        self.origins.retain_mut(|origin| clamp(&mut origin.rendered));
         self.groups.retain_mut(|span| clamp(span));
         kept
     }
@@ -306,18 +315,34 @@ impl Writer {
         source: Option<(Feature, Range)>,
     ) {
         let span = mark..self.out.text.len();
-        self.out.styled.push(Styled { style, value, format, span, source, decoration: false });
+        self.out.styled.push(Styled {
+            style,
+            value,
+            format,
+            span,
+            source: source.map(|(feature, range)| (feature, Some(range))),
+            decoration: false,
+            fragment: false,
+        });
     }
 
     pub fn decorate(&mut self, style: Style, mark: usize) {
         let span = mark..self.out.text.len();
-        self.out.styled.push(Styled { style, value: None, format: None, span, source: None, decoration: true });
+        self.out.styled.push(Styled {
+            style,
+            value: None,
+            format: None,
+            span,
+            source: None,
+            decoration: true,
+            fragment: false,
+        });
     }
 
-    pub fn origin(&mut self, start: usize, range: Range) {
+    pub(crate) fn origin(&mut self, start: usize, source: Range, kind: OriginKind, partial: bool) {
         let end = self.out.text.len();
         if end > start {
-            self.out.origins.push((start..end, range));
+            self.out.origins.push(Origin { rendered: start..end, source, kind, partial });
         }
     }
 

@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
-use gsx_core::document::{Details, Document, Error, Limit, parse};
+use gsx_core::document::{Code, Details, Document, Error, Limit, Media, Range, parse};
 use gsx_core::project::links::bluesky::{Autolink, autolinks};
 use gsx_core::project::{
-    Block, Boundary, Class, Facts, Feature, FieldName, Format, MediaFact, MediaKind, Options, Overflow, Part,
+    Block, Boundary, Change, Class, Facts, Feature, FieldName, Format, MediaFact, MediaKind, Options, Overflow, Part,
     Placement, Projection, Style, Target, Unit, project, project_with,
 };
 use gsx_core::serialize::serialize;
@@ -643,6 +643,109 @@ fn mastodon_limit_follows_instance_fact() {
 }
 
 #[test]
+fn x_reports_the_original_long_url_weight_separately_from_the_fitted_text() {
+    let url = format!("https://example.com/{}", "a".repeat(550));
+    assert_eq!(url.len(), 570);
+    let projection = |maximum| run("x-plain", &url, &Facts { max_characters: Some(maximum), ..Facts::default() });
+
+    let exact = projection(23);
+    assert_eq!(text(&exact, FieldName::Text), url);
+    assert_eq!((exact.measurements[0].value, exact.measurements[0].maximum), (23, Some(23)));
+    assert!(!exact.changes.iter().any(|change| change.feature == Feature::Text));
+
+    let fitted = projection(3);
+    assert!(!fitted.is_blocked());
+    assert_eq!(text(&fitted, FieldName::Text), "…");
+    assert_eq!((fitted.measurements[0].value, fitted.measurements[0].maximum), (2, Some(3)));
+    let change = fitted.changes.iter().find(|change| change.reason == "text_truncated").unwrap();
+    let truncated = change.truncated.unwrap();
+    assert_eq!((truncated.unit, truncated.value, truncated.maximum), (Unit::XWeighted, 23, 3));
+    assert_eq!(source(&url, change.range.unwrap()), url);
+
+    let blocked = projection(0);
+    assert!(reasons(&blocked).contains(&(Class::Blocked, Feature::Text, "text_too_long")));
+    assert_eq!(text(&blocked, FieldName::Text), url);
+    assert_eq!((blocked.measurements[0].value, blocked.measurements[0].maximum), (23, Some(0)));
+}
+
+#[test]
+fn x_fits_past_a_full_url_across_outline_chunks() {
+    let prefix = "word ".repeat(8);
+    let url = format!("https://example.com/{}", "a".repeat(4000));
+    let markdown = format!("{prefix}<{url}>{}", " word".repeat(128));
+    let fitted = run("x-plain", &markdown, &Facts { max_characters: Some(80), ..Facts::default() });
+
+    assert!(!fitted.is_blocked());
+    let field = fitted.field(FieldName::Text).unwrap();
+    assert_eq!(field.text, format!("{prefix}{url} word word word…"));
+    let [link] = field.links.as_slice() else { panic!("expected one complete link") };
+    assert_eq!(source(&field.text, *link), url);
+    assert_eq!((fitted.measurements[0].value, fitted.measurements[0].maximum), (80, Some(80)));
+    let change = fitted.changes.iter().find(|change| change.reason == "text_truncated").unwrap();
+    let truncated = change.truncated.unwrap();
+    assert_eq!((truncated.unit, truncated.value, truncated.maximum, truncated.exact), (Unit::XWeighted, 703, 80, true));
+    let tail = " word".repeat(125);
+    let end = markdown.encode_utf16().count();
+    let start = end - tail.encode_utf16().count();
+    let range = change.range.unwrap();
+    assert_eq!((range.start as usize, range.end as usize), (start, end));
+    assert_eq!(source(&markdown, range), tail);
+}
+
+#[test]
+fn mastodon_fits_against_the_full_weight_before_reporting_measurements() {
+    let url = "https://example.com/";
+    let max = u32::MAX as usize;
+    let facts =
+        Facts { max_characters: Some(u32::MAX), characters_reserved_per_url: Some(u32::MAX), ..Facts::default() };
+    let exact = run("mastodon-plain", url, &facts);
+    assert_eq!(text(&exact, FieldName::Text), url);
+    assert_eq!((exact.measurements[0].value, exact.measurements[0].maximum), (max, Some(max)));
+    assert!(!exact.changes.iter().any(|change| change.feature == Feature::Text));
+
+    for excess in [".", " a"] {
+        let input = format!("{url}{excess}");
+        let fitted = run("mastodon-plain", &input, &facts);
+        assert!(!fitted.is_blocked());
+        assert_eq!(text(&fitted, FieldName::Text), "…", "{input}");
+        assert_eq!((fitted.measurements[0].value, fitted.measurements[0].maximum), (1, Some(max)));
+        let change = fitted.changes.iter().find(|change| change.reason == "text_truncated").unwrap();
+        let truncated = change.truncated.unwrap();
+        assert_eq!((truncated.unit, truncated.value, truncated.maximum), (Unit::MastodonWeighted, u32::MAX, u32::MAX));
+        assert_eq!(source(&input, change.range.unwrap()), input);
+    }
+
+    let zero = Facts { max_characters: Some(0), characters_reserved_per_url: Some(0), ..Facts::default() };
+    let free_url = run("mastodon-plain", url, &zero);
+    assert!(!free_url.is_blocked());
+    assert_eq!(text(&free_url, FieldName::Text), url);
+    assert_eq!((free_url.measurements[0].value, free_url.measurements[0].maximum), (0, Some(0)));
+    let blocked = run("mastodon-plain", &format!("{url} a"), &zero);
+    assert!(reasons(&blocked).contains(&(Class::Blocked, Feature::Text, "text_too_long")));
+    assert_eq!((blocked.measurements[0].value, blocked.measurements[0].maximum), (2, Some(0)));
+}
+
+#[test]
+fn mastodon_thread_prefixes_compare_the_full_weight() {
+    let url = "https://example.com/";
+    let input = format!("{url} a b");
+    let facts = Facts {
+        max_characters: Some(u32::MAX),
+        characters_reserved_per_url: Some(u32::MAX),
+        overflow: Overflow::Thread,
+        ..Facts::default()
+    };
+    let projection = run("mastodon-plain", &input, &facts);
+    assert!(!projection.is_blocked());
+    let [first, second] = projection.parts.as_slice() else { panic!("expected two fitting parts") };
+    assert_eq!(first.fields[0].text, url);
+    assert_eq!(second.fields[0].text, "a b");
+    assert_eq!(first.measurements[0].value, u32::MAX as usize);
+    assert_eq!(second.measurements[0].value, 3);
+    assert_eq!(projection.measurements, first.measurements);
+}
+
+#[test]
 fn instagram_publishes_alt_for_images_only() {
     let long = "a".repeat(1001);
     let item = |id, format| MediaFact { id, format, alt: Some(&long), spoiler: false, inline: false };
@@ -869,16 +972,52 @@ fn threads_spoilers_skip_prefixes_and_ellipsis() {
 
 #[test]
 fn threads_caps_spoiler_ranges() {
-    let markdown = (0..12).map(|index| format!("||s{index}||")).collect::<Vec<_>>().join(" ");
-    let projection = run("threads-entities", &markdown, &Facts::default());
-    assert_eq!(entities(&projection).len(), 10);
-    let capped: Vec<_> = projection.changes.iter().filter(|change| change.reason == "spoiler_limit").collect();
-    assert_eq!(capped.len(), 2);
-    assert!(capped.iter().all(|change| change.class == Class::Unwrapped && change.feature == Feature::Spoiler));
+    let markdown = (0..11).map(|index| format!("||s{index}||")).collect::<Vec<_>>().join(" ");
+    for overflow in [Overflow::Truncate, Overflow::Thread] {
+        let projection = run("threads-entities", &markdown, &Facts { overflow, ..Facts::default() });
+        assert_eq!(projection.parts, []);
+        assert_eq!(entities(&projection).len(), 10);
+        let capped = caused(&projection, "spoiler_limit");
+        let [change] = capped.as_slice() else { panic!("expected one spoiler_limit: {capped:?}") };
+        assert_eq!((change.class, change.feature, change.field), (Class::Unwrapped, Feature::Spoiler, FieldName::Text));
+        assert_eq!(source(&markdown, change.range.unwrap()), "||s10||");
+    }
+}
+
+#[test]
+fn telegram_locates_a_capped_spoiler_beside_code() {
+    let facts = Facts { entities_allowed: true, caption_limit: Some(1024), ..Facts::default() };
+    let kept = "||a|| ".repeat(100);
+    for (spoiler, exposed) in [
+        ("||`c0de` exposed||", " exposed"),
+        ("||exposed `c0de`||", "exposed"),
+        ("||`c0de`exposed||", "exposed"),
+        ("||`one` exposed `two`||", " exposed"),
+        ("||exposed||", "||exposed||"),
+        ("\n\n> ||exposed||", "||exposed||"),
+    ] {
+        let markdown = format!("{kept}{spoiler}");
+        let projection = run("telegram-entities", &markdown, &facts);
+        assert_eq!(projection.fields[0].entities.len(), 100);
+        let lost: Vec<_> = caused(&projection, "entity_limit")
+            .into_iter()
+            .filter(|change| change.feature == Feature::Spoiler)
+            .map(|change| source(&markdown, change.range.unwrap()))
+            .collect();
+        assert_eq!(lost, [exposed], "{spoiler}");
+    }
 }
 
 fn thread(name: &str, markdown: &str) -> Projection {
-    run(name, markdown, &Facts { overflow: Overflow::Thread, ..Facts::default() })
+    run(name, markdown, &thread_facts())
+}
+
+fn caused<'a>(projection: &'a Projection, reason: &str) -> Vec<&'a Change> {
+    projection.changes.iter().filter(|change| change.reason == reason).collect()
+}
+
+fn caused_ranges(projection: &Projection, reason: &str) -> Vec<Option<Range>> {
+    caused(projection, reason).iter().map(|change| change.range).collect()
 }
 
 fn source(markdown: &str, range: gsx_core::document::Range) -> String {
@@ -888,6 +1027,292 @@ fn source(markdown: &str, range: gsx_core::document::Range) -> String {
 
 fn boundaries(projection: &Projection) -> Vec<Option<Boundary>> {
     projection.parts.iter().map(|part| part.boundary).collect()
+}
+
+#[test]
+fn threads_keeps_spoilers_in_each_post() {
+    let groups = [["a", "b", "c", "d", "e", "f", "g"].as_slice(), &["h", "i", "j", "k", "l", "m", "n"], &["o", "p"]];
+    let paragraphs = groups.map(|spans| {
+        let spoilers = spans.iter().map(|label| format!("||{label}||")).collect::<Vec<_>>().join(" ");
+        format!("Post: {spoilers} {}", "x".repeat(300))
+    });
+    let markdown = paragraphs.join("\n\n");
+    let projection = thread("threads-entities", &markdown);
+    assert_eq!(projection.parts.len(), 3);
+    for ((part, expected), paragraph) in projection.parts.iter().zip(groups).zip(paragraphs) {
+        let field = &part.fields[0];
+        let covered: Vec<_> = field
+            .entities
+            .iter()
+            .map(|entity| {
+                assert_eq!(entity.style, Style::Spoiler);
+                source(&field.text, entity.range)
+            })
+            .collect();
+        assert_eq!(covered, expected);
+        assert_eq!(source(&markdown, part.range), paragraph);
+    }
+    assert_eq!(projection.fields, projection.parts[0].fields);
+    assert_eq!(projection.measurements, projection.parts[0].measurements);
+    assert_eq!(caused(&projection, "spoiler_limit"), [] as [&Change; 0]);
+}
+
+#[test]
+fn threads_caps_spoilers_in_later_posts() {
+    let spoilers = (0..11).map(|index| format!("||s{index}||")).collect::<Vec<_>>().join(" ");
+    let markdown = format!("{}\n\n{spoilers}", "x".repeat(490));
+    let projection = thread("threads-entities", &markdown);
+    let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+    assert_eq!(first.fields[0].entities, []);
+    let second = &second.fields[0];
+    let concealed: Vec<_> = second.entities.iter().map(|entity| source(&second.text, entity.range)).collect();
+    assert_eq!(concealed, ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"]);
+    let capped = caused(&projection, "spoiler_limit");
+    let [change] = capped.as_slice() else { panic!("expected one spoiler_limit: {capped:?}") };
+    assert_eq!((change.class, change.feature, change.field), (Class::Unwrapped, Feature::Spoiler, FieldName::Text));
+    assert_eq!(source(&markdown, change.range.unwrap()), "||s10||");
+}
+
+#[test]
+fn threads_reports_only_the_exposed_fragment_of_a_split_spoiler() {
+    let inputs = [
+        (format!("😀{}", "x".repeat(460)), "y".repeat(101), 524),
+        (
+            format!("😀&amp;{}\\*{}", "x".repeat(101), "x".repeat(356)),
+            format!("{}&amp;{}", "y".repeat(40), "y".repeat(60)),
+            528,
+        ),
+    ];
+    for (exposed, hidden, end) in inputs {
+        let markdown = format!("{}||{exposed} {hidden}||", "||a|| ".repeat(10));
+        let projection = thread("threads-entities", &markdown);
+        let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+        assert_eq!(first.fields[0].entities.len(), 10);
+        let [entity] = second.fields[0].entities.as_slice() else { panic!("expected one spoiler") };
+        assert_eq!((entity.style, entity.range), (Style::Spoiler, Range { start: 0, end: 101 }));
+        let capped = caused(&projection, "spoiler_limit");
+        let [change] = capped.as_slice() else { panic!("expected one spoiler_limit: {capped:?}") };
+        assert_eq!((change.class, change.range), (Class::Unwrapped, Some(Range { start: 62, end })));
+    }
+}
+
+#[test]
+fn threads_locates_exposed_spoilers_across_source_line_endings() {
+    let (left, right) = ("x".repeat(227), "x".repeat(228));
+    let hidden = "y".repeat(101);
+    for newline in ["\r\n", "\r", "\n"] {
+        for (exposed, split, end) in [
+            (format!("{left}{right}"), newline, 517),
+            (format!("{left}{newline}{right}"), " ", 517 + newline.len() as u32),
+        ] {
+            let markdown = format!("{}||{exposed}{split}{hidden}||", "||a|| ".repeat(10));
+            let projection = thread("threads-entities", &markdown);
+            let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+            assert_eq!(first.fields[0].entities.len(), 10);
+            assert_eq!(second.fields[0].text, hidden);
+            let [entity] = second.fields[0].entities.as_slice() else { panic!("expected one spoiler") };
+            assert_eq!((entity.style, entity.range), (Style::Spoiler, Range { start: 0, end: 101 }));
+            let capped = caused(&projection, "spoiler_limit");
+            let [change] = capped.as_slice() else { panic!("expected one spoiler_limit: {capped:?}") };
+            assert_eq!((change.class, change.range), (Class::Unwrapped, Some(Range { start: 62, end })), "{newline:?}");
+        }
+    }
+}
+
+#[test]
+fn threads_locates_exposed_fragments_of_quoted_spoilers() {
+    let quoted = "||a|| ".repeat(10);
+    let exposed = "x".repeat(455);
+    let hidden = "y".repeat(101);
+    let chapters = (0..11).map(|index| format!("chapter{index}")).collect::<Vec<_>>();
+    for (newline, last_word) in [("\n> ", 114), ("\r\n> ", 124), ("\n", 94), ("\r\n", 104)] {
+        let markdown = format!("> {quoted}||{exposed}{newline}{hidden}||");
+        let projection = thread("threads-entities", &markdown);
+        let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+        assert_eq!(first.fields[0].entities.len(), 10);
+        assert_eq!(second.fields[0].text, hidden);
+        let [entity] = second.fields[0].entities.as_slice() else { panic!("expected one spoiler") };
+        assert_eq!((entity.style, entity.range), (Style::Spoiler, Range { start: 0, end: 101 }));
+        let lost = caused_ranges(&projection, "spoiler_limit");
+        assert_eq!(lost, [Some(Range { start: 64, end: 519 })]);
+
+        let markdown = format!("> ||{}||", chapters.join(newline));
+        for overflow in [Overflow::Truncate, Overflow::Thread] {
+            let projection = run("threads-entities", &markdown, &Facts { overflow, ..Facts::default() });
+            assert_eq!(projection.parts, []);
+            let field = &projection.fields[0];
+            let kept: Vec<_> =
+                field.entities.iter().map(|entity| source(&field.text, entity.range).trim().to_owned()).collect();
+            assert_eq!(kept, chapters[..10]);
+            let lost = caused_ranges(&projection, "spoiler_limit");
+            assert_eq!(lost, [Some(Range { start: last_word, end: last_word + 9 })]);
+        }
+    }
+}
+
+#[test]
+fn threads_preserves_spoiler_provenance_through_layout_and_fitting() {
+    let chapters = (0..15).map(|index| format!("Chapter{index:02}End")).collect::<Vec<_>>();
+    let name = "threads-entities";
+    let losses = |projection: &Projection| caused_ranges(projection, "spoiler_limit");
+
+    let quote_list = format!("> - ||{}||", chapters[..11].join("\n>   "));
+    let projection = thread(name, &quote_list);
+    assert_eq!(projection.parts, []);
+    assert_eq!(projection.fields[0].entities.len(), 10);
+    assert_eq!(losses(&projection), [Some(Range { start: 176, end: 188 })]);
+
+    let crossing =
+        format!("> - {}||PublicTag{}\n>   SecretTag{}||", "||p|| ".repeat(10), "x".repeat(405), "y".repeat(177));
+    let projection = thread(name, &crossing);
+    let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+    assert_eq!(first.fields[0].entities.len(), 10);
+    assert_eq!(second.fields[0].entities[0].range, Range { start: 0, end: 186 });
+    assert_eq!(losses(&projection), [Some(Range { start: 66, end: 480 })]);
+
+    let lines: Vec<_> = chapters.iter().map(|word| format!("{word} this room opens every Friday")).collect();
+    let truncated = format!("> ||{}||", lines.join("\n> "));
+    let projection = run(name, &truncated, &Facts::default());
+    let output = &projection.fields[0];
+    assert_eq!(output.entities.len(), 10);
+    let tail = output.text.lines().last().unwrap().strip_prefix("› ").unwrap().strip_suffix('…').unwrap();
+    assert!(lines[11].starts_with(tail));
+    assert_eq!(
+        losses(&projection),
+        [(444, 485), (488, 488 + tail.encode_utf16().count() as u32)].map(|(start, end)| Some(Range { start, end }))
+    );
+    assert!(!output.text.contains("Chapter12End"));
+}
+
+#[test]
+fn threads_maps_indented_text_and_literal_math_after_line_normalization() {
+    let intro = "Hints for the practice paper, arranged in the order we discussed in class, so try the exercises before revealing the last expression: ";
+    let hints = [
+        "assume the sample is finite",
+        "state the induction hypothesis",
+        "identify the two endpoints",
+        "keep the denominator nonzero",
+        "factor the common numerator",
+        "write both sides as products",
+        "state the base case explicitly",
+        "list the possible remainders",
+        "replace the repeated factor",
+        "compare the terms of equal degree",
+    ];
+    let prefix = format!("{intro}||{}|| ||", hints.join("|| ||"));
+    let paragraph = "Review the table first\n and compare its final column with the values in the working sheet before you reveal the last answer";
+    let math = concat!(
+        r"$S = \{x \in U \mid x \ge 0\}",
+        "\r\n",
+        r"\cap \{x \in U \mid x^2 \le 9\} = \{x \in U \mid 0 \le x \le 3\}$"
+    );
+    for (value, end) in [(paragraph, 541), (math, 542)] {
+        let markdown = format!("{prefix}{value}||");
+        let projection = thread("threads-entities", &markdown);
+        let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+        assert_eq!(first.fields[0].entities.len(), 10);
+        assert_eq!(second.fields[0].entities.len(), 1);
+        let clipped = caused_ranges(&projection, "spoiler_limit");
+        assert_eq!(clipped, [Some(Range { start: 470, end })]);
+    }
+}
+
+#[test]
+fn threads_maps_a_generated_link_suffix_to_the_authored_destination() {
+    let chapters = (0..10).map(|index| format!("Chapter{index:02}End")).collect::<Vec<_>>();
+    let url = "https://example.org/calendar";
+    let markdown = format!("> ||[{}\\\n> ]({url})||", chapters.join("\n> "));
+    let projection = run("threads-entities", &markdown, &Facts::default());
+    let field = &projection.fields[0];
+    assert_eq!(field.text.lines().last().unwrap(), format!("›  ({url})"), "{}", field.text);
+    let hidden: Vec<_> =
+        field.entities.iter().map(|entity| source(&field.text, entity.range).trim().to_owned()).collect();
+    assert_eq!(hidden, chapters);
+    let dropped = caused(&projection, "spoiler_limit")[0];
+    let at = markdown.find(url).unwrap() as u32;
+    assert_eq!(dropped.range, Some(Range { start: at, end: at + url.len() as u32 }));
+
+    let markdown = format!("> ||{}[{url}]({url} \"Private title\")||", "x\n> ".repeat(10));
+    let projection = run("threads-entities", &markdown, &Facts::default());
+    assert!(projection.fields[0].text.ends_with(url));
+    assert_eq!(projection.fields[0].entities.len(), 10);
+    assert!(projection.changes.iter().any(|change| change.reason == "link_title_omitted"));
+    let dropped = caused(&projection, "spoiler_limit")[0];
+    let destination = markdown.rfind(url).unwrap() as u32;
+    assert_eq!(dropped.range, Some(Range { start: destination, end: destination + url.len() as u32 }));
+}
+
+#[test]
+fn threads_locates_escaped_characters_at_both_edges_of_each_exposed_line() {
+    let prefix = format!("> ||{}", "x\n> ".repeat(10));
+    for byte in (0x21u8..=0x7e).filter(u8::is_ascii_punctuation) {
+        let mark = char::from(byte);
+        let markdown = format!("{prefix}\\{mark}news\n> story\\{mark}||");
+        let projection = run("threads-entities", &markdown, &Facts::default());
+        assert_eq!(projection.fields[0].entities.len(), 10);
+        assert!(projection.fields[0].text.ends_with(&format!("› {mark}news\n› story{mark}")));
+        let ranges = caused_ranges(&projection, "spoiler_limit");
+        assert_eq!(ranges, [Some(Range { start: 44, end: 50 }), Some(Range { start: 53, end: 60 })], "{markdown}");
+    }
+}
+
+#[test]
+fn threads_locates_a_single_retained_backtick_inside_padded_code() {
+    let words = "Read the release notes before continuing. ".repeat(12);
+    let prose = format!("{} ", &words[..477]);
+    let markdown = format!("{}{prose}||`` `git status` ``|| ahead", "||p|| ".repeat(10));
+    let projection = run("threads-entities", &markdown, &Facts::default());
+    assert!(projection.fields[0].text.ends_with("`…"));
+    assert_eq!(projection.fields[0].entities.len(), 10);
+    let change = caused(&projection, "spoiler_limit")[0];
+    assert_eq!(change.range, Some(Range { start: 543, end: 544 }));
+}
+
+#[test]
+fn threads_locates_exposed_inline_code_in_a_split_spoiler() {
+    let hidden = "y".repeat(101);
+    let literal = format!("{}\\*&amp;{}", "x".repeat(225), "x".repeat(230));
+    let inputs = [
+        (format!("`{} {hidden}`", "x".repeat(462)), Range { start: 63, end: 525 }),
+        (format!("`` {literal}\r\n\t{hidden} ``"), Range { start: 65, end: 527 }),
+    ];
+    for (code, expected) in inputs {
+        let markdown = format!("{}||{code}||", "||a|| ".repeat(10));
+        let projection = thread("threads-entities", &markdown);
+        let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+        assert_eq!(first.fields[0].entities.len(), 10);
+        assert_eq!(second.fields[0].text, hidden);
+        let [entity] = second.fields[0].entities.as_slice() else { panic!("expected one spoiler") };
+        assert_eq!((entity.style, entity.range), (Style::Spoiler, Range { start: 0, end: 101 }));
+        let capped = caused(&projection, "spoiler_limit");
+        let [change] = capped.as_slice() else { panic!("expected one spoiler_limit: {capped:?}") };
+        assert_eq!(change.range, Some(expected));
+    }
+}
+
+#[test]
+fn threads_clips_spoilers_at_boundaries_and_excludes_ellipsis() {
+    let markdown = "Intro ||alpha beta gamma|| tail";
+    let facts = thread_facts();
+    let document = parse(markdown, &[]).unwrap();
+    let options = Options { search: None, maximum: Some(16) };
+    let projection = project_with(&document, target("threads-entities").unwrap(), &facts, &options);
+    let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+    for (part, expected, range) in [(first, "Intro alpha beta", (6, 16)), (second, "gamma tail", (0, 5))] {
+        let field = &part.fields[0];
+        assert_eq!(field.text, expected);
+        let [entity] = field.entities.as_slice() else { panic!("expected one spoiler") };
+        assert_eq!((entity.style, entity.range.start, entity.range.end), (Style::Spoiler, range.0, range.1));
+    }
+
+    let spoiler = format!("||<https://example.com/{}>||", "a".repeat(600));
+    let markdown = format!("Start. {spoiler} End.");
+    let projection = thread("threads-entities", &markdown);
+    let [_, middle, _] = projection.parts.as_slice() else { panic!("expected three posts") };
+    assert_eq!(middle.fields[0].text, "…");
+    assert_eq!(middle.fields[0].entities, []);
+    let truncated = projection.changes.iter().find(|change| change.reason == "text_truncated").unwrap().range.unwrap();
+    assert!(middle.range.start <= truncated.start && truncated.end <= middle.range.end);
 }
 
 #[test]
@@ -1014,6 +1439,40 @@ fn thread_parts_trim_whitespace_at_grapheme_cuts() {
         project_with(&parse(markdown, &[]).unwrap(), target(name).unwrap(), &facts, &options)
     };
     assert_eq!(threaded("x-plain", &format!("{}&", "\t".repeat(21))).parts, [] as [Part; 0]);
+}
+
+#[test]
+fn last_plain_thread_part_owns_the_line_endings_after_its_source() {
+    let prose = "word ".repeat(140);
+    for end in ["\n\n", "\r\n\r\n", "\r\r"] {
+        let markdown = format!("{}\n\n---{end}", prose.trim_end());
+        let projection = thread("x-plain", &markdown);
+        assert!(projection.parts.len() > 1);
+        let last = projection.parts.last().unwrap();
+        assert!(last.fields[0].text.ends_with("———"));
+        assert_eq!(last.range.end, markdown.encode_utf16().count() as u32);
+        assert!(source(&markdown, last.range).ends_with(end));
+    }
+}
+
+#[test]
+fn plain_thread_parts_cover_the_source_of_the_media_they_attach() {
+    let first = "Open Studios begins in the glass atrium. Pick up a printed map at reception, then follow the blue signs to the temporary galleries. Staff at the west door can help visitors using the step-free entrance.";
+    let second = "After lunch, the printmakers will demonstrate the letterpress in Gallery Three. Advance registration is welcome, and a limited number of seats will be available at the desk on the morning of the event.";
+    let directive = "::media{id=\"map\"}";
+    let items = [MediaFact { id: "map", format: Format::Image, alt: None, spoiler: false, inline: true }];
+    let facts = Facts { overflow: Overflow::Thread, items: Some(&items), ..Facts::default() };
+    for separator in ["", "---\r\n\r\n", "***\r\n\r\n", "___\r\n\r\n"] {
+        let retained = format!("{first}\r\n\r\n{separator}{directive}\r\n\r\n");
+        let markdown = format!("{retained}{second}");
+        let document = parse(&markdown, &[Media { id: "map", cover: None }]).unwrap();
+        let projection = project(&document, target("bluesky-entities").unwrap(), &facts);
+        let [left, right] = projection.parts.as_slice() else { panic!("expected two posts") };
+        assert_eq!(left.media, ["map"]);
+        assert_eq!(left.items[0].reference, "media:map");
+        assert_eq!(source(&markdown, left.range), retained);
+        assert_eq!(source(&markdown, right.range), second);
+    }
 }
 
 #[test]
@@ -1289,6 +1748,87 @@ fn threaded_item_indices_stay_in_bounds_and_per_part() {
 }
 
 #[test]
+fn post_media_spoilers_widen_inside_each_part() {
+    let marked = r#"::media{id="marked"}"#;
+    let clear = r#"::media{id="clear"}"#;
+    let items = [
+        MediaFact { id: "clear", format: Format::Image, alt: Some("Clear"), spoiler: false, inline: false },
+        MediaFact { id: "unused", format: Format::Image, alt: Some("Unused"), spoiler: false, inline: false },
+        MediaFact { id: "marked", format: Format::Image, alt: Some("Marked"), spoiler: true, inline: false },
+    ];
+    let media = items.map(|item| gsx_core::document::Media { id: item.id, cover: None });
+    let facts = Facts {
+        media: Some(MediaKind::Image),
+        media_count: 3,
+        description_limit: Some(1000),
+        overflow: Overflow::Thread,
+        items: Some(&items),
+        ..Facts::default()
+    };
+    let paired_items = [items[0], items[2]];
+    let paired_facts = Facts { media_count: 2, items: Some(&paired_items), ..facts };
+    let paragraph = "x".repeat(300);
+    let separated = format!("First 🧩 {paragraph}\n\n{marked}\n\nSecond {paragraph}\n\n{clear}");
+    let paired = format!("First 🧩\n\n{marked}\n\nSecond\n\n{clear}");
+    let later = format!("First 🧩 {paragraph}\n\n{clear}\n\nSecond {}\n\n{clear}\n\n{marked}", "y".repeat(300));
+    let duplicate = parse(&later, &media).unwrap();
+    assert!(duplicate.diagnostics().iter().any(|diagnostic| diagnostic.code == Code::MediaReferenceDuplicate));
+    let second_clear = later[..later.rfind(clear).unwrap()].encode_utf16().count() as u32;
+    for name in ["mastodon-plain", "threads-entities"] {
+        let target = target(name).unwrap();
+        let run = |markdown| project(&parse(markdown, &media).unwrap(), target, &facts);
+        let split = run(&separated);
+        let [first, second] = split.parts.as_slice() else { panic!("{name}: expected two posts") };
+        assert_eq!(first.media, ["marked"]);
+        assert_eq!(second.media, ["clear"]);
+        assert_eq!(
+            first.items.iter().map(|item| (item.reference.as_str(), item.spoiler)).collect::<Vec<_>>(),
+            [("media:unused", true), ("media:marked", true)],
+        );
+        assert_eq!(
+            second.items.iter().map(|item| (item.reference.as_str(), item.spoiler)).collect::<Vec<_>>(),
+            [("media:clear", false)],
+        );
+        for part in [first, second] {
+            let alt_items: Vec<_> =
+                part.measurements.iter().filter(|m| m.field == FieldName::Alt).map(|m| m.item).collect();
+            assert_eq!(alt_items, (0..part.items.len()).map(Some).collect::<Vec<_>>());
+        }
+        assert_eq!(split.fields, first.fields);
+        assert_eq!(split.media, first.media);
+        assert_eq!(split.items, first.items);
+        assert_eq!(split.measurements, first.measurements);
+        let widened = caused(&split, "media_spoiler_widened");
+        let [change] = widened.as_slice() else { panic!("{name}: expected only the unused item to widen") };
+        assert_eq!((change.range, change.slot.unwrap().item), (None, 0));
+
+        let single = project(&parse(&paired, &media).unwrap(), target, &paired_facts);
+        assert_eq!(single.parts, []);
+        assert_eq!(single.items.iter().map(|item| item.spoiler).collect::<Vec<_>>(), [true, true]);
+        let widened = caused(&single, "media_spoiler_widened");
+        let [change] = widened.as_slice() else { panic!("{name}: expected only the clear item to widen") };
+        assert_eq!(
+            (change.class, change.feature, change.field),
+            (Class::Approximated, Feature::Media, FieldName::Text)
+        );
+        assert_eq!(change.slot.unwrap().item, 0);
+        assert_eq!(source(&paired, change.range.unwrap()), clear);
+
+        let split = project(&duplicate, target, &facts);
+        let [first, second] = split.parts.as_slice() else { panic!("{name}: expected two posts") };
+        assert_eq!(first.media, ["clear"]);
+        assert_eq!(second.media, ["clear", "marked"]);
+        assert_eq!(first.items.iter().map(|item| item.spoiler).collect::<Vec<_>>(), [false, false]);
+        assert!(second.items.iter().all(|item| item.spoiler));
+        let widened = caused(&split, "media_spoiler_widened");
+        let [change] = widened.as_slice() else { panic!("{name}: expected only the later clear item to widen") };
+        assert_eq!(change.slot, None);
+        assert_eq!(change.range.unwrap().start, second_clear);
+        assert_eq!(source(&later, change.range.unwrap()), clear);
+    }
+}
+
+#[test]
 fn threads_counts_links_above_49864_units_and_reports_part0_range() {
     let urls = (0..7).map(|i| format!("https://e{i}.example/")).collect::<Vec<_>>().join(" ");
     let markdown = format!("{urls}\n\n{}", "a ".repeat(30_000));
@@ -1387,4 +1927,149 @@ fn threads_reserves_a_link_slot_only_for_an_accepted_target_url() {
     };
     assert_eq!(unwrapped("notaurl"), 0);
     assert_eq!(unwrapped("https://example.com/post"), 1);
+}
+
+#[test]
+fn threads_counts_explicit_destinations_in_each_post() {
+    let links = (0..6).map(|index| format!("[{index}](https://docs.music/{index})")).collect::<Vec<_>>().join(" ");
+    let projection = run("threads-entities", &links, &Facts::default());
+    assert_eq!(projection.fields[0].links.len(), 5);
+    let measured = |measurements: &[gsx_core::project::Measurement]| {
+        measurements.iter().find(|measure| measure.unit == Unit::Links).map(|measure| (measure.value, measure.maximum))
+    };
+    assert_eq!(measured(&projection.measurements), Some((5, Some(5))));
+    let excess = caused(&projection, "link_limit_exceeded");
+    let [excess] = excess.as_slice() else { panic!("expected one unwrapped link: {excess:?}") };
+    assert_eq!(excess.class, Class::Unwrapped);
+    assert_eq!(source(&links, excess.range.unwrap()), "[5](https://docs.music/5)");
+
+    let omitted_url = format!("https://docs.music/{}", "x".repeat(500));
+    for (repeat, target_url, expected) in [
+        ("", None, [(5, 5), (1, 1), (0, 0)]),
+        ("[again](https://docs.music/0) ", None, [(6, 5), (1, 1), (0, 0)]),
+        ("[again](https://docs.music/0) ", Some("https://docs.music/page"), [(6, 5), (2, 2), (0, 0)]),
+        ("[again](https://docs.music/0) ", Some("https://docs.music/0"), [(7, 5), (1, 1), (0, 0)]),
+        ("[again](https://docs.music/0) ", Some(omitted_url.as_str()), [(5, 4), (2, 2), (0, 0)]),
+    ] {
+        let markdown = format!("{repeat}{links}\n\n{}", "b".repeat(490));
+        let facts = Facts { overflow: Overflow::Thread, target_url, ..Facts::default() };
+        let projection = run("threads-entities", &markdown, &facts);
+        let parts: Vec<_> = projection
+            .parts
+            .iter()
+            .map(|part| (part.fields[0].links.len(), measured(&part.measurements).unwrap().0))
+            .collect();
+        assert_eq!(parts, expected);
+        assert_eq!(projection.fields, projection.parts[0].fields);
+        assert_eq!(projection.measurements, projection.parts[0].measurements);
+        assert!(projection.changes.iter().all(|change| change.reason != "link_limit_exceeded"));
+        if let Some(url) = target_url {
+            if url == omitted_url {
+                assert!(!projection.parts[0].fields[0].text.contains(url));
+                assert!(projection.changes.iter().any(|change| change.reason == "target_url_omitted"));
+            } else {
+                assert!(projection.parts[0].fields[0].text.ends_with(url));
+            }
+            assert!(projection.parts[1..].iter().all(|part| !part.fields[0].text.contains(url)));
+        }
+    }
+}
+
+#[test]
+fn threads_unwraps_matching_url_labels_at_the_link_limit() {
+    for (host, expected_links, blocked) in [("docs.music", 5, false), ("example.com", 6, true)] {
+        let urls: Vec<_> = (0..6).map(|index| format!("https://{host}/song{index}")).collect();
+        let prefix = urls[..5]
+            .iter()
+            .enumerate()
+            .map(|(index, url)| format!("[Track {index}]({url}) "))
+            .collect::<Vec<_>>()
+            .concat();
+        let url = &urls[5];
+        let bare = run("threads-entities", &format!("{prefix}{url}"), &Facts::default());
+        for (last, has_title) in [
+            (format!("[{url}]({url})"), false),
+            (format!("<{url}>"), false),
+            (format!("[{url}]({url} \"Track title\")"), true),
+        ] {
+            let markdown = format!("{prefix}{last}");
+            let projection = run("threads-entities", &markdown, &Facts::default());
+            assert_eq!(projection.fields[0].text, bare.fields[0].text);
+            assert_eq!(projection.fields[0].links.len(), 5);
+            let measured = projection.measurements.iter().find(|measure| measure.unit == Unit::Links).unwrap();
+            assert_eq!((measured.value, measured.maximum), (expected_links, Some(5)));
+            assert_eq!(projection.is_blocked(), blocked);
+            let excess = caused(&projection, "link_limit_exceeded");
+            assert_eq!(excess.len(), 1 + usize::from(blocked));
+            let unwrapped = excess.iter().find(|change| change.class == Class::Unwrapped).unwrap();
+            assert_eq!(source(&markdown, unwrapped.range.unwrap()), last);
+            assert_eq!(excess.iter().any(|change| change.class == Class::Blocked && change.range.is_none()), blocked);
+            assert_eq!(projection.changes.iter().any(|change| change.reason == "link_title_omitted"), has_title);
+        }
+    }
+}
+
+#[test]
+fn threads_reports_changes_of_published_markup_when_target_url_replaces_blank_text() {
+    let url = "https://example.org/notes";
+    let body = "b".repeat(499);
+    let markdown = format!("**\u{200b}**\n\n**{body}**");
+    let facts = Facts { overflow: Overflow::Thread, target_url: Some(url), ..Facts::default() };
+    let projection = run("threads-entities", &markdown, &facts);
+    let [first, second] = projection.parts.as_slice() else { panic!("expected two posts") };
+    assert_eq!(first.fields[0].text, url);
+    assert_eq!(second.fields[0].text, body);
+    let strong = caused(&projection, "strong_unwrapped");
+    let [strong] = strong.as_slice() else { panic!("expected one published strong span: {strong:?}") };
+    assert_eq!(strong.range, Some(Range { start: 7, end: 510 }));
+}
+
+#[test]
+fn threads_discards_blank_markup_before_a_generated_part() {
+    let url = "https://e.co/";
+    let prose = "The doors open at noon. ".repeat(22);
+    let facts = Facts { overflow: Overflow::Thread, target_url: Some(url), ..Facts::default() };
+    for blanks in ["", "\n\n#", "\n\n#\n\n##"] {
+        for (body, strong) in [(prose.trim_end().to_owned(), false), (format!("**{}**", prose.trim_end()), true)] {
+            let markdown = format!("**\u{200b}**{blanks}\n\n---\n{body}");
+            let projection = run("threads-entities", &markdown, &facts);
+            assert_eq!(projection.parts[0].fields[0].text, url);
+            assert!(projection.parts[1].fields[0].text.starts_with("———"));
+            assert_eq!(source(&markdown, projection.parts[1].range).lines().next(), Some("---"));
+            let reported: Vec<_> = caused(&projection, "strong_unwrapped")
+                .into_iter()
+                .map(|change| source(&markdown, change.range.unwrap()))
+                .collect();
+            let expected: Vec<_> = strong.then_some(body.as_str()).into_iter().collect();
+            assert_eq!(reported, expected);
+            assert!(projection.changes.iter().all(|change| change.reason != "heading_as_text"));
+            let divider = projection.changes.iter().find(|change| change.feature == Feature::ThematicBreak).unwrap();
+            assert_eq!(source(&markdown, divider.range.unwrap()), "---");
+        }
+    }
+}
+
+#[test]
+fn threads_discards_blank_markup_before_a_link_part() {
+    let target_url = "https://example.org/notes";
+    let link = "https://example.org/calendar";
+    let prose = "b".repeat(499);
+    let strong = format!("**{prose}**");
+    let facts = Facts { overflow: Overflow::Thread, target_url: Some(target_url), ..Facts::default() };
+    for (body, expected) in [(&prose, vec![]), (&strong, vec![strong.as_str()])] {
+        let markdown = format!("**\u{200b}**\r\n\r\n<{link}> {body}");
+        let projection = run("threads-entities", &markdown, &facts);
+        let [first, second, third] = projection.parts.as_slice() else { panic!("expected three posts") };
+        assert_eq!(first.fields[0].text, target_url);
+        assert_eq!(second.fields[0].text, link);
+        assert_eq!(third.fields[0].text, prose);
+        let reported: Vec<_> = caused(&projection, "strong_unwrapped")
+            .into_iter()
+            .map(|change| source(&markdown, change.range.unwrap()))
+            .collect();
+        assert_eq!(reported, expected);
+        let bare = projection.changes.iter().find(|change| change.reason == "link_bare_url").unwrap();
+        assert_eq!(bare.range, Some(Range { start: 9, end: 39 }));
+        assert_eq!(second.range, bare.range.unwrap());
+    }
 }

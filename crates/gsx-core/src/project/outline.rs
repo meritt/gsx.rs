@@ -4,11 +4,13 @@ use crate::document::{Document, Kind, Node, Range};
 
 use super::layout::ELLIPSIS;
 use super::links::unicode::letter_or_number;
-use super::table::Truncation;
+use super::table::{Form, Truncation};
 use crate::measure;
 
 const LONGEST_WORD: usize = 32;
 const CHUNK: usize = 512;
+const NO_VISIBLE_START: usize = usize::MAX;
+const DATETIME_BOUNDARIES: &str = "  ";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Leaf<'a> {
@@ -25,7 +27,6 @@ pub struct Leaf<'a> {
 struct Segment {
     leaf: u32,
     offset: u32,
-    retained: bool,
 }
 
 #[derive(Debug)]
@@ -45,10 +46,10 @@ struct Built {
     cursor: Option<Cursor>,
     segments: Vec<Segment>,
     effective: Vec<u32>,
-    letters: Vec<bool>,
+    retained_letters: Vec<bool>,
     risky: Vec<bool>,
     visible: String,
-    visible_starts: Vec<Option<usize>>,
+    visible_starts: Vec<usize>,
     settled: usize,
     scanned: usize,
     starts: Vec<usize>,
@@ -70,11 +71,12 @@ pub struct Cut<'a> {
     pub index: u32,
     pub kept: usize,
     pub replacement: String,
+    pub after_datetime: bool,
 }
 
 impl Cut<'_> {
     pub fn key(&self) -> (u32, usize) {
-        (self.index, self.kept)
+        (self.index, self.kept + usize::from(self.after_datetime))
     }
 
     pub fn dropped(&self, end: u32) -> (Range, bool) {
@@ -113,6 +115,7 @@ struct Builder<'a> {
     open: usize,
     nested: usize,
     math: bool,
+    omits_datetime_label: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -137,6 +140,7 @@ impl<'a> Builder<'a> {
                 self.leaf(node, value, true, self.math && lang.as_deref() == Some("math"));
             }
             Kind::InlineCode { value } => self.leaf(node, value, true, false),
+            Kind::Datetime { .. } if self.omits_datetime_label => self.leaf(node, DATETIME_BOUNDARIES, false, false),
             Kind::Paragraph | Kind::Heading { .. } | Kind::TableCell => {
                 node.children.iter().for_each(|child| self.visit(child));
             }
@@ -157,8 +161,16 @@ impl<'a> Builder<'a> {
 }
 
 impl<'a> Outline<'a> {
-    pub fn of_nodes(document: &'a Document, nodes: &'a [Node], math: bool) -> Self {
-        let mut builder = Builder { document: Some(document), leaves: vec![], flows: vec![], open: 0, nested: 0, math };
+    pub fn of_nodes(document: &'a Document, nodes: &'a [Node], form: Form) -> Self {
+        let mut builder = Builder {
+            document: Some(document),
+            leaves: vec![],
+            flows: vec![],
+            open: 0,
+            nested: 0,
+            math: form.math().is_some(),
+            omits_datetime_label: form.markdown().is_some_and(|form| !form.datetime.contains("$label")),
+        };
         for node in nodes {
             builder.flush();
             builder.visit(node);
@@ -231,7 +243,7 @@ impl<'a> Outline<'a> {
             cursor: Some(cursor),
             segments,
             effective,
-            letters,
+            retained_letters,
             visible,
             visible_starts,
             starts,
@@ -285,24 +297,23 @@ impl<'a> Outline<'a> {
                 last_leaf += 1;
             }
             let retained = flow[leaf..=last_leaf].iter().all(|leaf| !leaf.code);
-            segments.push(Segment {
-                leaf: (cursor.first + leaf) as u32,
-                offset: (start - starts[leaf]) as u32,
-                retained,
-            });
+            segments.push(Segment { leaf: (cursor.first + leaf) as u32, offset: (start - starts[leaf]) as u32 });
             if retained {
                 let from = *run.get_or_insert(start);
-                visible_starts.push(Some(visible.len() + start - from));
+                visible_starts.push(visible.len() + start - from);
             } else {
                 if let Some(from) = run.take() {
                     visible.push_str(&value[from..start]);
                 }
-                visible_starts.push(None);
+                visible_starts.push(NO_VISIBLE_START);
             }
-            letters.push(match &value.as_bytes()[start..end] {
-                [byte] => byte.is_ascii_alphanumeric(),
-                _ => value[start..end].chars().any(|char| letter_or_number(u32::from(char))),
-            });
+            retained_letters.push(
+                retained
+                    && match &value.as_bytes()[start..end] {
+                        [byte] => byte.is_ascii_alphanumeric(),
+                        _ => value[start..end].chars().any(|char| letter_or_number(u32::from(char))),
+                    },
+            );
         }
         if let Some(from) = run {
             visible.push_str(&value[from..tail]);
@@ -361,10 +372,13 @@ impl<'a> Outline<'a> {
         built.scanned = built.visible.len();
         let risky = risky_bytes(&built.visible[from..settled]);
         while let Some(&start) = built.visible_starts.get(built.risky.len()) {
-            match start {
-                Some(start) if start >= settled => break,
-                Some(start) => built.risky.push(risky[start - from]),
-                None => built.risky.push(false),
+            if start == NO_VISIBLE_START {
+                built.risky.push(false);
+            } else {
+                if start >= settled {
+                    break;
+                }
+                built.risky.push(risky[start - from]);
             }
         }
         built.settled = settled;
@@ -400,7 +414,7 @@ impl<'a> Outline<'a> {
         let (mut index, mut floor) = (0, 0);
         loop {
             while index < built.risky.len() {
-                if built.segments[index].retained && !built.risky[index] && built.letters[index] {
+                if !built.risky[index] && built.retained_letters[index] {
                     floor += 1;
                     if floor > maximum {
                         return Some(index);
@@ -437,8 +451,18 @@ impl<'a> Outline<'a> {
             let built = self.built(|built| built.segments.len() > keep);
             built.segments[built.effective[keep] as usize]
         };
-        let leaf = self.leaves[segment.leaf as usize];
+        let mut leaf = self.leaves[segment.leaf as usize];
         let offset = segment.offset as usize;
+        if offset > 0
+            && let Some(node) = leaf.node.filter(|node| matches!(node.kind, Kind::Datetime { .. }))
+        {
+            leaf.source = Some((node.range.end, true));
+            let replacement = match truncation {
+                Truncation::Hard => String::new(),
+                Truncation::Ellipsis => ELLIPSIS.to_owned(),
+            };
+            return Cut { leaf, index: segment.leaf, kept: 0, replacement, after_datetime: true };
+        }
         let value = leaf.text;
         let (kept, replacement) = match truncation {
             Truncation::Hard => {
@@ -457,7 +481,7 @@ impl<'a> Outline<'a> {
                 (kept, format!("{prose}{tail}{ELLIPSIS}"))
             }
         };
-        Cut { leaf, index: segment.leaf, kept, replacement }
+        Cut { leaf, index: segment.leaf, kept, replacement, after_datetime: false }
     }
 }
 

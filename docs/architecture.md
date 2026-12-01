@@ -36,6 +36,8 @@ Sorts in the core outside the tokenizer's edit map go through `order::sort_by_ke
 
 A target's rule table drives rendering outcomes, capabilities and its manifest. Keep behavior in that table and shared form configuration so declarations cannot drift from rendering. Bindings share the Rust wire writer; byte-for-byte parity is enforced by [consumer replay](../AGENTS.md#replay-and-performance).
 
+Fitting creates and discards changes at each probe. Truncation counts use `u32` like source ranges, and change reasons are static strings, keeping the records compact and free of owned allocations.
+
 ## Bindings
 
 ```text

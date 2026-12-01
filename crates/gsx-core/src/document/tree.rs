@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::syntax::{self, Align, Event, Kind as EventKind, Name, TAB_SIZE};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,18 +160,12 @@ impl<'a> Builder<'a> {
     }
 
     fn unprefixed(&self, start: usize, end: usize) -> String {
-        let first = self.prefixes.partition_point(|prefix| prefix.end <= start);
         let mut out = String::new();
-        let mut cursor = start;
-        for prefix in self.prefixes[first..].iter().take_while(|prefix| prefix.start < end) {
-            if prefix.start > cursor {
-                out.push_str(self.raw(cursor, prefix.start));
+        unprefixed_parts(self.prefixes, start..end, |part, padding| {
+            if padding.is_none() {
+                out.push_str(self.raw(part.start, part.end));
             }
-            cursor = cursor.max(prefix.end);
-        }
-        if cursor < end {
-            out.push_str(self.raw(cursor, end));
-        }
+        });
         out
     }
 
@@ -550,18 +546,8 @@ impl<'a> Builder<'a> {
                         line_start = false;
                     }
                 }
-                let inner = inner.as_str();
-                let spaced = |b: u8| b == b' ' || b == b'\n';
-                let bytes = inner.as_bytes();
-                n.value = if bytes.len() > 2
-                    && spaced(bytes[0])
-                    && spaced(bytes[bytes.len() - 1])
-                    && !bytes.iter().all(|b| spaced(*b))
-                {
-                    inner[1..inner.len() - 1].to_string()
-                } else {
-                    inner.to_string()
-                };
+                let padding = code_padding(&inner);
+                inner[padding..inner.len() - padding].clone_into(&mut n.value);
                 n
             }
             Name::Link | Name::Image => {
@@ -718,11 +704,306 @@ pub(super) fn decode_string(raw: &str) -> String {
     out
 }
 
+fn code_padding(inner: &str) -> usize {
+    let space = |byte| matches!(byte, b' ' | b'\n');
+    let bytes = inner.as_bytes();
+    usize::from(
+        bytes.len() > 2 && space(bytes[0]) && space(bytes[bytes.len() - 1]) && !bytes.iter().copied().all(space),
+    )
+}
+
+pub(crate) struct DecodedOffsets {
+    source_start: usize,
+    rendered_start: usize,
+    replacements: Vec<(Range<usize>, Range<usize>)>,
+}
+
+#[derive(Default)]
+struct LeafValue {
+    text: String,
+    source_end: usize,
+    replacements: Vec<(Range<usize>, Range<usize>)>,
+}
+
+impl LeafValue {
+    fn write(&mut self, source: Range<usize>, value: &str, identity: bool) {
+        let start = self.text.len();
+        if self.source_end < source.start {
+            self.replacements.push((start..start, self.source_end..source.start));
+        }
+        self.text.push_str(value);
+        if !identity {
+            self.replacements.push((start..self.text.len(), source.clone()));
+        }
+        self.source_end = source.end;
+    }
+
+    fn offsets(self, rendered: &str) -> Option<DecodedOffsets> {
+        (self.text == rendered).then_some(DecodedOffsets {
+            source_start: 0,
+            rendered_start: 0,
+            replacements: self.replacements,
+        })
+    }
+}
+
+impl DecodedOffsets {
+    pub(super) fn identity() -> Self {
+        Self { source_start: 0, rendered_start: 0, replacements: vec![] }
+    }
+
+    pub(super) fn indented(raw: &str, text: &str, quotes: impl Iterator<Item = Range<usize>>) -> Option<Self> {
+        let mut quotes = quotes.peekable();
+        let mut shown = text.split('\n');
+        let mut offsets = Self::identity();
+        let (mut source, mut rendered) = (0, 0);
+        for line in raw.split('\n') {
+            let visible = shown.next()?;
+            let prefix = line.strip_suffix(visible)?;
+            if !prefix.is_empty() {
+                let end = source + prefix.len();
+                while quotes.next_if(|quote| quote.end <= source).is_some() {}
+                let mut next = source;
+                while let Some(quote) = quotes.next_if(|quote| quote.start < end) {
+                    if quote.end > end || !raw.get(next..quote.start)?.bytes().all(|byte| byte == b' ' || byte == b'\t')
+                    {
+                        return None;
+                    }
+                    next = quote.end;
+                }
+                if !raw[next..end].bytes().all(|byte| byte == b' ' || byte == b'\t') {
+                    return None;
+                }
+                offsets.replacements.push((rendered..rendered, source..end));
+            }
+            source += line.len() + 1;
+            rendered += visible.len() + 1;
+        }
+        (shown.next().is_none()).then_some(offsets)
+    }
+
+    pub(super) fn marked(
+        raw: &str,
+        text: &str,
+        markers: impl Iterator<Item = (Range<usize>, super::MarkerKind)>,
+    ) -> Option<Self> {
+        use super::MarkerKind;
+        let mut value = LeafValue::default();
+        let mut cursor = 0;
+        for (marker, kind) in markers {
+            if marker.start < cursor {
+                continue;
+            }
+            match kind {
+                MarkerKind::Escape if raw.as_bytes().get(marker.end).is_some_and(u8::is_ascii_punctuation) => {
+                    value.write(cursor..marker.start, &raw[cursor..marker.start], true);
+                    cursor = marker.end + 1;
+                    value.write(marker.start..cursor, &raw[marker.end..cursor], false);
+                }
+                MarkerKind::CharacterReference
+                    if let Some((decoded, end)) = character_reference(raw, marker.start)
+                        && end == marker.end =>
+                {
+                    value.write(cursor..marker.start, &raw[cursor..marker.start], true);
+                    cursor = end;
+                    value.write(marker.start..cursor, &decoded, false);
+                }
+                _ => {}
+            }
+        }
+        if cursor == 0 {
+            return None;
+        }
+        value.write(cursor..raw.len(), &raw[cursor..], true);
+        value.offsets(text)
+    }
+
+    pub(super) fn code(
+        source: &str,
+        text: &str,
+        base: usize,
+        inner: Range<usize>,
+        prefixes: &[Prefix],
+    ) -> Option<Self> {
+        let source_start = inner.start - base;
+        let raw = source.get(inner.clone())?;
+        let bytes = raw.as_bytes();
+        let first = prefixes.partition_point(|prefix| prefix.end <= inner.start);
+        for pipes in [false, true] {
+            if pipes && !raw.contains("\\|") {
+                break;
+            }
+            let mut prefixes = prefixes[first..]
+                .iter()
+                .take_while(|prefix| prefix.start < inner.end)
+                .map(|prefix| prefix.start.max(inner.start) - inner.start..prefix.end.min(inner.end) - inner.start)
+                .peekable();
+            let mut replacements = vec![];
+            let mut value = String::with_capacity(raw.len());
+            let mut at = 0;
+            while at < bytes.len() {
+                if bytes[at] == b'\n' {
+                    let start = at;
+                    at += 1;
+                    loop {
+                        let line = &raw[at..];
+                        at += line.len() - line.trim_start_matches([' ', '\t']).len();
+                        while prefixes.next_if(|prefix| prefix.end <= at).is_some() {}
+                        let Some(prefix) = prefixes.next_if(|prefix| prefix.start <= at) else { break };
+                        at = prefix.end;
+                    }
+                    if at > start + 1 {
+                        replacements.push((value.len()..value.len() + 1, start..at));
+                    }
+                    value.push(' ');
+                } else if pipes && bytes[at] == b'\\' && bytes.get(at + 1) == Some(&b'|') {
+                    replacements.push((value.len()..value.len() + 1, at..at + 2));
+                    value.push('|');
+                    at += 2;
+                } else if pipes && bytes[at] == b'\\' && bytes.get(at + 1) == Some(&b'\\') {
+                    value.push_str("\\\\");
+                    at += 2;
+                } else {
+                    let char = raw[at..].chars().next().expect("index is a char boundary");
+                    value.push(char);
+                    at += char.len_utf8();
+                }
+            }
+            let rendered_start = code_padding(&value);
+            if &value[rendered_start..value.len() - rendered_start] == text {
+                return Some(Self { source_start, rendered_start, replacements });
+            }
+        }
+        None
+    }
+
+    pub(crate) fn source_byte(&self, offset: usize, end: bool) -> usize {
+        let offset = offset + self.rendered_start;
+        let next = self.replacements.partition_point(|(rendered, _)| {
+            rendered.end < offset || (rendered.end == offset && (!end || !rendered.is_empty()))
+        });
+        if let Some((rendered, source)) = self.replacements.get(next)
+            && rendered.start < offset
+        {
+            return self.source_start + if end { source.end } else { source.start };
+        }
+        let (rendered, source) = next.checked_sub(1).map_or((0, 0), |before| {
+            let (rendered, source) = &self.replacements[before];
+            (rendered.end, source.end)
+        });
+        self.source_start + source + (offset - rendered)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Prefix {
     pub start: usize,
     pub end: usize,
     pub padding: usize,
+}
+
+pub(super) fn unprefixed_parts(
+    prefixes: &[Prefix],
+    range: Range<usize>,
+    mut emit: impl FnMut(Range<usize>, Option<usize>),
+) {
+    let first = prefixes.partition_point(|prefix| prefix.end <= range.start);
+    let mut cursor = range.start;
+    for prefix in prefixes[first..].iter().take_while(|prefix| prefix.start < range.end) {
+        if prefix.start > cursor {
+            emit(cursor..prefix.start, None);
+            cursor = prefix.start;
+        }
+        let end = cursor.max(range.end.min(prefix.end));
+        emit(cursor..end, Some(prefix.padding));
+        cursor = end;
+    }
+    emit(cursor..range.end, None);
+}
+
+pub(super) struct SourceSyntax {
+    pieces: Vec<(Range<usize>, Name)>,
+    prefixes: Vec<Prefix>,
+}
+
+impl SourceSyntax {
+    pub(super) fn new(events: &[Event], bytes: &[u8]) -> Self {
+        let exits = exits(events);
+        let prefixes = prefixes(events, &exits, bytes);
+        let mut pieces = vec![];
+        let mut index = 0;
+        while index < events.len() {
+            let event = &events[index];
+            if event.kind == EventKind::Enter
+                && matches!(
+                    event.name,
+                    Name::Data
+                        | Name::GsxPairedLiteral
+                        | Name::LineEnding
+                        | Name::CharacterEscape
+                        | Name::CharacterReference
+                        | Name::ResourceDestinationString
+                )
+            {
+                let end = exits[index];
+                let span = event.point.index as usize..events[end].point.index as usize;
+                if !span.is_empty() {
+                    pieces.push((span, event.name));
+                }
+                index = end;
+            }
+            index += 1;
+        }
+        crate::order::sort_by_key(&mut pieces, |(span, _)| crate::order::pair(span.start, span.end));
+        Self { pieces, prefixes }
+    }
+
+    pub(super) fn link_destination(&self, range: Range<usize>) -> Option<Range<usize>> {
+        let first = self.pieces.partition_point(|(span, _)| span.start < range.start);
+        let last = self.pieces.partition_point(|(span, _)| span.start < range.end);
+        self.pieces[first..last].iter().rev().find_map(|(span, name)| {
+            (*name == Name::ResourceDestinationString && span.end <= range.end).then(|| span.clone())
+        })
+    }
+
+    pub(super) fn mapped_text(&self, src: &str, range: Range<usize>, text: &str) -> Option<DecodedOffsets> {
+        let mut value = LeafValue::default();
+        let first = self.pieces.partition_point(|(span, _)| span.end <= range.start);
+        for (span, name) in self.pieces[first..].iter().take_while(|(span, _)| span.start < range.end) {
+            let start = span.start.max(range.start);
+            let end = span.end.min(range.end);
+            let relative = start - range.start..end - range.start;
+            let raw = src.get(start..end)?;
+            match name {
+                Name::CharacterEscape if *span == (start..end) => value.write(relative, &raw[1..], false),
+                Name::CharacterReference
+                    if *span == (start..end)
+                        && let Some((decoded, _)) = character_reference(raw, 0) =>
+                {
+                    value.write(relative, &decoded, false);
+                }
+                _ => value.write(relative, raw, true),
+            }
+        }
+        value.offsets(text)
+    }
+
+    pub(super) fn mapped_unprefixed(&self, src: &str, range: Range<usize>, text: &str) -> Option<DecodedOffsets> {
+        let mut value = LeafValue::default();
+        let base = range.start;
+        unprefixed_parts(&self.prefixes, range, |part, padding| {
+            let relative = part.start - base..part.end - base;
+            match padding {
+                Some(padding) => value.write(relative, &" ".repeat(padding), false),
+                None => value.write(relative, &src[part], true),
+            }
+        });
+        value.offsets(text)
+    }
+
+    pub(super) fn prefixes(&self) -> &[Prefix] {
+        &self.prefixes
+    }
 }
 
 struct Columns<'b> {
@@ -808,7 +1089,7 @@ fn prefixes(events: &[Event], exits: &[usize], bytes: &[u8]) -> Vec<Prefix> {
         .collect()
 }
 
-pub(super) fn build(events: &[Event], bytes: &[u8]) -> (Node, Vec<Prefix>) {
+fn exits(events: &[Event]) -> Vec<usize> {
     let mut exits = vec![0; events.len()];
     let mut stack = vec![];
     for (index, event) in events.iter().enumerate() {
@@ -821,6 +1102,11 @@ pub(super) fn build(events: &[Event], bytes: &[u8]) -> (Node, Vec<Prefix>) {
             }
         }
     }
+    exits
+}
+
+pub(super) fn build(events: &[Event], bytes: &[u8]) -> (Node, Vec<Prefix>) {
+    let exits = exits(events);
     let prefixes = prefixes(events, &exits, bytes);
     let builder = Builder { events, bytes, exits, prefixes: &prefixes };
     let mut root = Node::new(Kind::Root, 0, bytes.len());

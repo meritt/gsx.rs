@@ -662,8 +662,9 @@ impl<'s> Splitter<'s> {
         let nodes = self.nodes(from, plan.to);
         let facts = Facts { media: plan.kind, ..*self.request.facts };
         let request = Request { facts: &facts, ..*self.request };
-        let math = request.target.form.math().is_some();
-        request.fit_part(&|| Outline::of_nodes(self.document, &nodes, math), &|cut| self.draw(&nodes, cut, first))
+        request.fit_part(&|| Outline::of_nodes(self.document, &nodes, request.target.form), &|cut| {
+            self.draw(&nodes, cut, first)
+        })
     }
 
     fn leaf(&self, at: At, node: &Node, value: &str) -> u32 {
@@ -718,7 +719,8 @@ impl<'s> Splitter<'s> {
         if let Some(last) = entries.last_mut() {
             last.boundary = None;
         }
-        let mut split = Split { parts: vec![], ranges: vec![], boundaries: vec![], media: vec![] };
+        let mut split =
+            Split { parts: vec![], ranges: vec![], boundaries: vec![], media: vec![], media_ranges: vec![] };
         let mut truncations = vec![];
         for entry in entries {
             let range = self.range(entry.from, entry.to);

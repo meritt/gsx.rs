@@ -98,37 +98,37 @@ impl Facts<'_> {
 }
 
 pub fn measure(unit: Unit, text: &str, facts: &Facts) -> u32 {
-    let count = match unit {
-        Unit::Graphemes => count::graphemes(text),
-        Unit::CodePoints => count::code_points(text),
-        Unit::Utf16CodeUnits => count::utf16_code_units(text),
-        Unit::Utf8Bytes => text.len(),
-        Unit::XWeighted => count::x_weighted(text, facts.urls),
-        Unit::MastodonWeighted => count::mastodon_weighted(
-            text,
-            facts.urls,
-            facts.elided,
-            facts.resolved(Fact::CharactersReservedPerUrl).unwrap_or(MASTODON_RESERVED_PER_URL) as usize,
-        ),
-        Unit::ThreadsWeighted => count::threads_weighted(text),
-        Unit::Hashtags | Unit::Mentions => markers(unit, text).len(),
-        Unit::Links => count::unique_urls(text, facts.urls),
-    };
-    u32::try_from(count).unwrap_or(u32::MAX)
+    u32::try_from(full_count(unit, text, facts)).unwrap_or(u32::MAX)
 }
 
-pub(crate) fn prefixes(unit: Unit, text: &str, facts: &Facts, ends: &[usize]) -> Vec<Option<usize>> {
+pub(crate) fn full_count(unit: Unit, text: &str, facts: &Facts) -> u64 {
+    match unit {
+        Unit::Graphemes => count::graphemes(text) as u64,
+        Unit::CodePoints => count::code_points(text) as u64,
+        Unit::Utf16CodeUnits => count::utf16_code_units(text) as u64,
+        Unit::Utf8Bytes => text.len() as u64,
+        Unit::XWeighted => count::x_weighted(text, facts.urls),
+        Unit::MastodonWeighted => count::mastodon_weighted(text, facts.urls, facts.elided, reserved_per_url(facts)),
+        Unit::ThreadsWeighted => count::threads_weighted(text),
+        Unit::Hashtags | Unit::Mentions => markers(unit, text).len() as u64,
+        Unit::Links => count::unique_urls(text, facts.urls) as u64,
+    }
+}
+
+fn reserved_per_url(facts: &Facts) -> u32 {
+    facts.resolved(Fact::CharactersReservedPerUrl).unwrap_or(MASTODON_RESERVED_PER_URL)
+}
+
+pub(crate) fn prefixes(unit: Unit, text: &str, facts: &Facts, ends: &[usize]) -> Vec<Option<u64>> {
     let (values, _) = match unit {
         Unit::Graphemes => count::cluster_prefixes(text, ends, false),
-        Unit::Utf8Bytes => (ends.iter().map(|&end| text.is_char_boundary(end).then_some(end)).collect(), text.len()),
+        Unit::Utf8Bytes => {
+            (ends.iter().map(|&end| text.is_char_boundary(end).then_some(end as u64)).collect(), text.len() as u64)
+        }
         Unit::XWeighted => count::x_weighted_prefixes(text, facts.urls, ends),
-        Unit::MastodonWeighted => count::mastodon_weighted_prefixes(
-            text,
-            facts.urls,
-            facts.elided,
-            facts.resolved(Fact::CharactersReservedPerUrl).unwrap_or(MASTODON_RESERVED_PER_URL) as usize,
-            ends,
-        ),
+        Unit::MastodonWeighted => {
+            count::mastodon_weighted_prefixes(text, facts.urls, facts.elided, reserved_per_url(facts), ends)
+        }
         Unit::ThreadsWeighted => count::cluster_prefixes(text, ends, true),
         Unit::Links => count::unique_url_prefixes(text, facts.urls, ends),
         Unit::CodePoints | Unit::Utf16CodeUnits | Unit::Hashtags | Unit::Mentions => (vec![None; ends.len()], 0),

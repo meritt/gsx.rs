@@ -3,10 +3,10 @@ use std::ops::Range as Span;
 
 use crate::document::Range;
 
-use super::change::Feature;
+use super::change::{Change, FieldName};
 use super::layout::{Styled, Written, blank};
 use super::links::bluesky::{self, Autolink};
-use super::table::{Detection, EntityForm, Offsets, Style};
+use super::table::{Detection, EntityForm, Offsets, Style, Target, When};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entity {
@@ -16,13 +16,15 @@ pub struct Entity {
     pub format: Option<&'static str>,
 }
 
-pub struct Finished {
-    pub styled: Vec<Styled>,
-    pub capped: Vec<(Feature, Range)>,
-}
-
-fn pieces(styled: &Styled, prefixes: &[Span<usize>], suffix: Option<usize>, out: &mut Vec<Styled>) {
-    let span = &styled.span;
+fn pieces(
+    mut styled: Styled,
+    prefixes: &[Span<usize>],
+    codes: &[Span<usize>],
+    suffix: Option<usize>,
+    out: &mut Vec<Styled>,
+) {
+    let from = out.len();
+    let span = styled.span.clone();
     let end = suffix.map_or(span.end, |suffix| span.end.min(suffix)).max(span.start);
     let mut start = span.start;
     let first = prefixes.partition_point(|prefix| prefix.end <= start);
@@ -33,7 +35,15 @@ fn pieces(styled: &Styled, prefixes: &[Span<usize>], suffix: Option<usize>, out:
         start = start.max(prefix.end);
     }
     if start < end {
-        out.push(Styled { span: start..end, ..styled.clone() });
+        styled.span = start..end;
+        out.push(styled);
+    }
+    let code = codes.partition_point(|code| code.end <= span.start);
+    let coded = codes.get(code).is_some_and(|code| code.start < end);
+    if out.len() > from + 1 || end < span.end || coded {
+        for piece in &mut out[from..] {
+            piece.fragment = true;
+        }
     }
 }
 
@@ -67,7 +77,15 @@ fn detected(written: &Written, out: &mut Vec<Styled>) {
             Autolink::Tag { tag, .. } => (Style::Tag, tag),
             Autolink::Mention { handle, .. } => (Style::Mention, handle),
         };
-        out.push(Styled { style, value: Some(value), format: None, span: range, source: None, decoration: false });
+        out.push(Styled {
+            style,
+            value: Some(value),
+            format: None,
+            span: range,
+            source: None,
+            decoration: false,
+            fragment: false,
+        });
     }
 }
 
@@ -79,7 +97,7 @@ fn trim(written: &mut Written, styled: &mut Vec<Styled>) {
     text.replace_range(..lead, "");
     let kept = lead..end;
     styled.retain_mut(|entity| super::layout::within(&mut entity.span, &kept));
-    written.origins.retain_mut(|(span, _)| super::layout::within(span, &kept));
+    written.origins.retain_mut(|origin| super::layout::within(&mut origin.rendered, &kept));
     written.groups.retain_mut(|span| super::layout::within(span, &kept));
 }
 
@@ -100,25 +118,27 @@ fn tighten(text: &str, styled: &mut Vec<Styled>) {
     });
 }
 
-pub fn finish(form: &EntityForm, written: &mut Written) -> Finished {
+pub fn finish(form: &EntityForm, written: &mut Written) -> Vec<Styled> {
     let suffix = written.suffix.as_ref().filter(|_| !form.styled_suffix).map(|suffix| suffix.start);
     let spans = |style: fn(Style) -> bool| {
         written.styled.iter().filter(move |entity| style(entity.style)).map(|entity| entity.span.clone())
     };
     let mut breaks = written.prefixes.clone();
+    let mut codes = vec![];
     if form.code_splits {
-        breaks.extend(spans(code));
+        codes.extend(spans(code));
+        breaks.extend_from_slice(&codes);
         crate::order::sort_by_key(&mut breaks, |span| span.start as u64);
     }
     let pre: Vec<Span<usize>> = spans(|style| style == Style::Pre).collect();
     let mut styled = vec![];
-    for entity in &written.styled {
+    for entity in std::mem::take(&mut written.styled) {
         let breaks = match entity.style {
             Style::Code | Style::Pre => &written.prefixes,
             Style::Blockquote => &pre,
             _ => &breaks,
         };
-        pieces(entity, breaks, suffix, &mut styled);
+        pieces(entity, breaks, &codes, suffix, &mut styled);
     }
     match form.detection {
         Detection::None => {}
@@ -131,32 +151,41 @@ pub fn finish(form: &EntityForm, written: &mut Written) -> Finished {
     crate::order::sort_by_key(&mut styled, |entity| {
         crate::order::pair(entity.span.start, u32::MAX as usize - entity.span.end)
     });
-    let mut capped = vec![];
-    if let Some(cap) = form.cap {
+    styled
+}
+
+pub fn cap<'a>(
+    target: &Target,
+    field: FieldName,
+    posts: impl IntoIterator<Item = &'a mut Vec<Styled>>,
+    changes: &mut Vec<Change>,
+) {
+    let Some(maximum) = target.form.entities().and_then(|form| form.cap) else { return };
+    let mut reported = HashSet::new();
+    for styled in posts {
+        if styled.len() <= maximum {
+            continue;
+        }
         let decorations = styled.iter().filter(|entity| entity.decoration).count();
-        let mut kept = decorations - styled.len().saturating_sub(cap).min(decorations);
-        styled.retain(|entity| {
-            let keep = !entity.decoration || kept > 0;
-            kept -= usize::from(entity.decoration && keep);
-            keep
-        });
-    }
-    if let Some(cap) = form.cap
-        && styled.len() > cap
-    {
-        let mut seen = HashSet::new();
-        for entity in styled.drain(cap..) {
-            if let Some(source) = entity.source
-                && seen.insert(source)
-            {
-                capped.push(source);
+        if decorations != 0 {
+            let mut kept = decorations.saturating_sub(styled.len() - maximum);
+            styled.retain(|entity| {
+                let keep = !entity.decoration || kept > 0;
+                kept -= usize::from(entity.decoration && keep);
+                keep
+            });
+        }
+        if styled.len() > maximum {
+            for (feature, range) in styled.drain(maximum..).filter_map(|entity| entity.source) {
+                if range.is_none_or(|range| reported.insert((feature, range))) {
+                    changes.push(target.change(feature, Some(When::Capped), field, range));
+                }
             }
         }
     }
-    Finished { styled, capped }
 }
 
-pub fn offsets(form: &EntityForm, text: &str, styled: &[Styled]) -> Vec<Entity> {
+pub fn offsets(form: &EntityForm, text: &str, styled: Vec<Styled>) -> Vec<Entity> {
     let mut positions: Vec<usize> = styled.iter().flat_map(|entity| [entity.span.start, entity.span.end]).collect();
     crate::order::sort_by_key(&mut positions, |&position| position as u64);
     positions.dedup();
@@ -177,11 +206,11 @@ pub fn offsets(form: &EntityForm, text: &str, styled: &[Styled]) -> Vec<Entity> 
         u32::try_from(units[index]).unwrap_or(u32::MAX)
     };
     styled
-        .iter()
+        .into_iter()
         .map(|entity| Entity {
             style: entity.style,
             range: Range { start: offset(entity.span.start), end: offset(entity.span.end) },
-            value: entity.value.clone(),
+            value: entity.value,
             format: entity.format,
         })
         .collect()

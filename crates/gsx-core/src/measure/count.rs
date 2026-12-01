@@ -43,11 +43,11 @@ pub(super) fn unique_url_prefixes(text: &str, urls: &[Range<usize>], ends: &[usi
     for (at, char) in text.char_indices() {
         if prefixes.wanted(at) && char.is_whitespace() {
             admit_urls(text, &mut urls, at, &mut seen);
-            prefixes.set(seen.len());
+            prefixes.set(seen.len() as u64);
         }
     }
     admit_urls(text, &mut urls, text.len(), &mut seen);
-    prefixes.done(text.len(), seen.len())
+    prefixes.done(text.len(), seen.len() as u64)
 }
 
 fn admit_urls<'t>(
@@ -68,7 +68,7 @@ fn x_char(char: char) -> usize {
     }
 }
 
-pub(super) fn x_weighted(text: &str, urls: &[Range<usize>]) -> usize {
+pub(super) fn x_weighted(text: &str, urls: &[Range<usize>]) -> u64 {
     x_weighted_prefixes(text, urls, &[]).1
 }
 
@@ -76,22 +76,22 @@ pub(super) fn mastodon_weighted(
     text: &str,
     urls: &[Range<usize>],
     elided: &[Range<usize>],
-    reserved_per_url: usize,
-) -> usize {
+    reserved_per_url: u32,
+) -> u64 {
     mastodon_weighted_prefixes(text, urls, elided, reserved_per_url, &[]).1
 }
 
-pub(super) fn threads_weighted(text: &str) -> usize {
+pub(super) fn threads_weighted(text: &str) -> u64 {
     cluster_prefixes(text, &[], true).1
 }
 
-type Measured = (Vec<Option<usize>>, usize);
+type Measured = (Vec<Option<u64>>, u64);
 
 struct Prefixes<'a> {
     ends: &'a [usize],
     next: usize,
     upcoming: usize,
-    values: Vec<Option<usize>>,
+    values: Vec<Option<u64>>,
 }
 
 impl<'a> Prefixes<'a> {
@@ -116,19 +116,19 @@ impl<'a> Prefixes<'a> {
         self.upcoming == at
     }
 
-    fn set(&mut self, value: usize) {
-        self.values[self.next] = Some(value.min(u32::MAX as usize));
+    fn set(&mut self, value: u64) {
+        self.values[self.next] = Some(value);
         self.next += 1;
         self.upcoming = self.ends.get(self.next).copied().unwrap_or(usize::MAX);
     }
 
-    fn record(&mut self, at: usize, value: usize) {
+    fn record(&mut self, at: usize, value: u64) {
         if self.wanted(at) {
             self.set(value);
         }
     }
 
-    fn done(mut self, at: usize, value: usize) -> Measured {
+    fn done(mut self, at: usize, value: u64) -> Measured {
         self.record(at, value);
         (self.values, value)
     }
@@ -138,7 +138,7 @@ pub(super) fn cluster_prefixes(text: &str, ends: &[usize], weighted: bool) -> Me
     let mut prefixes = Prefixes::new(ends);
     let (mut at, mut value) = (0, 0);
     for cluster in clusters(text) {
-        prefixes.record(at, value);
+        prefixes.record(at, value as u64);
         let mut chars = cluster.chars();
         let single = chars.next().filter(|_| chars.next().is_none());
         value += if weighted && (single.is_some_and(emoji::presentation) || emoji::rgi_prefix(cluster) == cluster.len())
@@ -149,7 +149,7 @@ pub(super) fn cluster_prefixes(text: &str, ends: &[usize], weighted: bool) -> Me
         };
         at += cluster.len();
     }
-    prefixes.done(text.len(), value)
+    prefixes.done(text.len(), value as u64)
 }
 
 pub(super) fn x_weighted_prefixes(text: &str, urls: &[Range<usize>], ends: &[usize]) -> Measured {
@@ -160,7 +160,7 @@ pub(super) fn x_weighted_prefixes(text: &str, urls: &[Range<usize>], ends: &[usi
     let mut at = 0;
     while let Some(char) = text[at..].chars().next() {
         if prefixes.wanted(at) && char.is_whitespace() {
-            prefixes.set(weight);
+            prefixes.set(weight as u64);
         }
         while urls.next_if(|url| url.start < at).is_some() {}
         if let Some(url) = urls.next_if(|url| url.start == at) {
@@ -182,14 +182,14 @@ pub(super) fn x_weighted_prefixes(text: &str, urls: &[Range<usize>], ends: &[usi
             at += char.len_utf8();
         }
     }
-    prefixes.done(text.len(), weight)
+    prefixes.done(text.len(), weight as u64)
 }
 
 pub(super) fn mastodon_weighted_prefixes(
     text: &str,
     urls: &[Range<usize>],
     elided: &[Range<usize>],
-    reserved_per_url: usize,
+    reserved_per_url: u32,
     ends: &[usize],
 ) -> Measured {
     let mut prefixes = Prefixes::new(ends);
@@ -206,8 +206,8 @@ pub(super) fn mastodon_weighted_prefixes(
     };
     let mut segmenter = grapheme::Segmenter::default();
     let (mut count, mut linked): (usize, usize) = (0, 0);
-    let weighed =
-        |count: usize, linked: usize| count.saturating_add(linked.saturating_mul(reserved_per_url.saturating_sub(1)));
+    let extra = u64::from(reserved_per_url.saturating_sub(1));
+    let weighed = |count: usize, linked: usize| (count as u64).saturating_add((linked as u64).saturating_mul(extra));
     let mut feed = |(from, to): (usize, usize), segmenter: &mut grapheme::Segmenter, count: &mut usize, linked| {
         if prefixes.upcoming >= to {
             *count += text[from..to].chars().filter(|&char| segmenter.starts(char)).count();
@@ -256,10 +256,9 @@ mod tests {
     use super::mastodon_weighted;
 
     #[test]
-    fn saturates_url_weight_when_the_reserved_length_fills_usize() {
+    fn counts_beyond_u32_for_mastodon_limits() {
         let text = "ab https://e.co https://e.org";
-        assert_eq!(mastodon_weighted(text, &[3..15, 16..29], &[], usize::MAX), usize::MAX);
-        assert_eq!(mastodon_weighted(text, std::slice::from_ref(&(3..15)), &[], usize::MAX), usize::MAX);
+        assert_eq!(mastodon_weighted(text, &[3..15, 16..29], &[], u32::MAX), 4 + 2 * u64::from(u32::MAX));
         assert_eq!(mastodon_weighted(text, &[3..15, 16..29], &[], 23), 3 + 1 + 2 * 23);
     }
 }

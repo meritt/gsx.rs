@@ -443,18 +443,14 @@ fn literal_value(context: &Context, start: usize, end: usize) -> String {
 }
 
 fn unprefixed(context: &Context, start: usize, end: usize) -> String {
-    let prefixes = context.prefixes;
-    let first = prefixes.partition_point(|prefix| prefix.end <= start);
     let mut joined = String::new();
-    let mut cursor = start;
-    for prefix in prefixes[first..].iter().take_while(|prefix| prefix.start < end) {
-        if prefix.start > cursor {
-            joined.push_str(&context.text[cursor..prefix.start]);
+    tree::unprefixed_parts(context.prefixes, start..end, |part, padding| {
+        if let Some(padding) = padding {
+            joined.extend(std::iter::repeat_n(' ', padding));
+        } else {
+            joined.push_str(&context.text[part]);
         }
-        cursor = cursor.max(end.min(prefix.end));
-        joined.extend(std::iter::repeat_n(' ', prefix.padding));
-    }
-    joined.push_str(&context.text[cursor..end]);
+    });
     joined
 }
 

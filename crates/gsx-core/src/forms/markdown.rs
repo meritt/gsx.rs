@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use super::{closing_bidi, dropped, language, math_block, media, spelled, underlined, wrapper};
+use super::{closing_bidi, language, math_block, media, spelled, underlined, wrapper};
 use crate::document::{Align, Kind, Node, Provenance, TimeFormat};
 use crate::project::links::accepted;
 use crate::project::{
@@ -289,6 +289,11 @@ fn inline_at(context: &mut Context, nodes: &[Node], cell: bool) {
 }
 
 fn datetime(context: &mut Context, node: &Node, unix: i64, format: Option<TimeFormat>, cell: bool) {
+    let cut = context.cut_at(node);
+    if cut.is_some_and(|cut| !cut.after_datetime) {
+        context.leaf(node, "");
+        return;
+    }
     let form = form(context);
     let format = time_format(form.time_formats, format).unwrap_or(form.time_format);
     let template = form.datetime.replace("$unix", &unix.to_string()).replace("$format", format);
@@ -298,7 +303,9 @@ fn datetime(context: &mut Context, node: &Node, unix: i64, format: Option<TimeFo
         }
         context.writer().source(node.range);
         context.writer().push(&raw(template, cell));
-        skip(context, &node.children);
+        if cut.is_some() {
+            context.leaf(node, "");
+        }
         return;
     };
     let mut label = String::new();
@@ -313,20 +320,6 @@ fn datetime(context: &mut Context, node: &Node, unix: i64, format: Option<TimeFo
     flat(context, &node.children, cell);
     context.writer().source(node.range);
     context.writer().push(&raw(after, cell));
-}
-
-fn skip(context: &mut Context, nodes: &[Node]) {
-    for node in nodes {
-        if !context.contains_cut(node) {
-            continue;
-        }
-        match &node.kind {
-            Kind::Text { value } | Kind::InlineCode { value } | Kind::Math { value } => {
-                context.leaf_with(node, value, dropped);
-            }
-            _ => skip(context, &node.children),
-        }
-    }
 }
 
 fn flat(context: &mut Context, nodes: &[Node], cell: bool) {
@@ -422,10 +415,13 @@ fn raw<'a>(value: impl Into<Cow<'a, str>>, cell: bool) -> Cow<'a, str> {
     Cow::Owned(out)
 }
 
-fn escape(out: &mut String, value: &str, set: &str) {
-    let mask = set.bytes().filter(u8::is_ascii).fold(0u128, |mask, byte| mask | (1 << byte));
+fn escaped(byte: u8, mask: u128) -> bool {
+    byte.is_ascii() && (mask >> byte) & 1 == 1
+}
+
+fn escape(out: &mut String, value: &str, mask: u128) {
     let mut rest = value;
-    while let Some(at) = rest.bytes().position(|byte| byte.is_ascii() && (mask >> byte) & 1 == 1) {
+    while let Some(at) = rest.bytes().position(|byte| escaped(byte, mask)) {
         out.push_str(&rest[..at]);
         out.push('\\');
         out.push(char::from(rest.as_bytes()[at]));
@@ -434,33 +430,39 @@ fn escape(out: &mut String, value: &str, set: &str) {
     out.push_str(rest);
 }
 
-fn spans(out: &mut String, line: &str, form: &MarkdownForm, live: bool, cell: bool) {
+fn spans(out: &mut String, line: &str, mask: u128, live: bool, cell: bool) {
     if !live {
-        escape(out, line, form.escaped);
+        escape(out, line, mask);
         return;
     }
     let mut cursor = 0;
     for (start, end) in owned(line) {
-        escape(out, &line[cursor..start], form.escaped);
+        escape(out, &line[cursor..start], mask);
         out.push_str(&raw(&line[start..end], cell));
         cursor = end;
     }
-    escape(out, &line[cursor..], form.escaped);
+    escape(out, &line[cursor..], mask);
 }
 
 fn text(form: &MarkdownForm, value: &str, literal: bool, live: bool, cell: bool) -> String {
+    let mask = form.escaped.bytes().filter(u8::is_ascii).fold(0u128, |mask, byte| mask | (1 << byte));
+    let newline = if form.line_break == "\n" { 0 } else { 1 << b'\n' };
+    let pipe = if cell && live && !literal { 1 << b'|' } else { 0 };
+    if !value.bytes().any(|byte| escaped(byte, mask | newline | pipe)) {
+        return value.to_owned();
+    }
     let mut out = String::with_capacity(value.len() + value.len() / 4 + 2);
     for (index, line) in value.split('\n').enumerate() {
         if index > 0 {
             out.push_str(form.line_break);
         }
         if literal {
-            escape(&mut out, line, form.escaped);
+            escape(&mut out, line, mask);
         } else if form.neutralised.contains(&LineStart::Ordered) && escaped_ordered(line) {
             out.push('\\');
-            spans(&mut out, &line[1..], form, live, cell);
+            spans(&mut out, &line[1..], mask, live, cell);
         } else {
-            spans(&mut out, line, form, live, cell);
+            spans(&mut out, line, mask, live, cell);
         }
     }
     out
