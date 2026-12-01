@@ -8,6 +8,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::{env, fs};
 
 use gsx_core::document;
+use gsx_core::project::FACT_MAX_ITEMS;
 use serde_json::{Value, json};
 
 const USAGE: &str = "usage: cargo xtask header [--check] | wasm | xcframework | wheel | replay [npm|swift|python]... \
@@ -167,10 +168,15 @@ fn wasm() -> Result<PathBuf> {
     }
     let template = root.join("packages/npm/src/gsx.js");
     let text = read(&template)?;
-    if text.matches(GLUE_MARKER).count() != 1 || text.matches("'@VERSION@'").count() != 1 {
-        return Err(format!("{} needs one {GLUE_MARKER} and one '@VERSION@'", template.display()));
+    for marker in [GLUE_MARKER, "'@VERSION@'", "Number('@FACT_MAX_ITEMS@')"] {
+        if text.matches(marker).count() != 1 {
+            return Err(format!("{} needs one {marker}", template.display()));
+        }
     }
-    let text = text.replace(GLUE_MARKER, glue.trim_end()).replace("'@VERSION@'", &format!("'{version}'"));
+    let text = text
+        .replace(GLUE_MARKER, glue.trim_end())
+        .replace("'@VERSION@'", &format!("'{version}'"))
+        .replace("Number('@FACT_MAX_ITEMS@')", &FACT_MAX_ITEMS.to_string());
     write(&dist.join("gsx.js"), &text)?;
     copy(&root.join("packages/npm/src/gsx.d.ts"), &dist.join("gsx.d.ts"))?;
     copy(&root.join("schema/gsx-1.schema.json"), &dist.join("gsx-1.schema.json"))?;

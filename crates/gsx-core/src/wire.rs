@@ -188,11 +188,15 @@ fn decode(input: &[u8]) -> Result<&str, String> {
     })
 }
 
+pub fn refused_items(count: u64) -> Option<String> {
+    (count > FACT_MAX_ITEMS as u64).then(|| format!("items has {count} entries, over {FACT_MAX_ITEMS}"))
+}
+
 pub fn refused(facts: &Facts) -> Option<String> {
     let over = |text: &str| text.len() > FACT_MAX_UNITS && text.encode_utf16().nth(FACT_MAX_UNITS).is_some();
     let items = facts.items.unwrap_or_default();
-    if items.len() > FACT_MAX_ITEMS {
-        return Some(format!("items has {} entries, over {FACT_MAX_ITEMS}", items.len()));
+    if let Some(error) = refused_items(items.len() as u64) {
+        return Some(error);
     }
     for (index, item) in items.iter().enumerate() {
         if !document::is_media_id(item.id) {

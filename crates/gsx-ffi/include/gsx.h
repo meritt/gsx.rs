@@ -112,6 +112,8 @@ struct gsx_output *gsx_project(const uint8_t *text,
                                const struct gsx_facts *facts,
                                struct gsx_error **error);
 
+size_t gsx_fact_max_items(void);
+
 struct gsx_output *gsx_targets(struct gsx_error **error);
 
 bool gsx_is_media_id(const uint8_t *id, size_t len);

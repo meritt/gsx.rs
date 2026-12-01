@@ -14,8 +14,6 @@ extension GSX {
         }
     }
 
-    /// Selects the limits declared for this placement; without it, or when the target declares none
-    /// there, the first of post, reel, story that declares one.
     public enum Placement: String, Sendable, Hashable, Decodable {
         case post, reel, story
 
@@ -28,7 +26,6 @@ extension GSX {
         }
     }
 
-    /// What a body that does not fit becomes: cut to the limit, or a thread of posts where the target publishes threads.
     public enum Overflow: String, Sendable, Hashable, Decodable {
         case truncate, thread
 
@@ -40,7 +37,6 @@ extension GSX {
         }
     }
 
-    /// An attached media item, matched to media references by `id`.
     public struct MediaFact: Sendable, Hashable, Decodable {
         public enum Format: String, Sendable, Hashable, Decodable {
             case image, gif, video, audio
@@ -80,13 +76,10 @@ extension GSX {
         public var charactersReservedPerUrl: UInt32?
         public var captionLimit: UInt32?
         public var descriptionLimit: UInt32?
-        /// Instagram hashtags allowed in a caption; 5 without it.
         public var hashtagLimit: UInt32?
-        /// Mastodon content warning: not rendered, but counted with the text against the status limit.
         public var spoilerText: String?
         public var overflow: Overflow?
         public var entitiesAllowed: Bool
-        /// The media the caller publishes. A referenced id missing from a given list was dropped; without the list, attaching targets treat every id as attached.
         public var items: [MediaFact]?
 
         public init(
@@ -149,14 +142,10 @@ extension GSX {
         public let fields: [Field]
         public let measurements: [Measurement]
         public let changes: [Change]
-        /// Diagnostics of the parsed document, as in `Document.diagnostics`.
         public let diagnostics: [Diagnostic]
         public let media: [String]
-        /// Present for targets of the `blocks/1` form only.
         public let blocks: [Block]?
-        /// Media attached to the message with its fitted alt: every media fact item outside the `blocks/1` form, items no block can show on Slack blocks; absent when empty.
         public let items: [Attachment]?
-        /// With `overflow: .thread`, when the body did not fit: every post of the thread in order; the top level repeats the first.
         public let parts: [Part]?
     }
 
@@ -165,9 +154,7 @@ extension GSX {
         public let measurements: [Measurement]
         public let media: [String]
         public let items: [Attachment]
-        /// UTF-16 range of the part's source in the original input; exact where the rendered text matches its source, otherwise covering and possibly overlapping a neighbor.
         public let range: Range<Int>
-        /// Where the split after this part falls; nil on the last part.
         public let boundary: Boundary?
     }
 
@@ -178,7 +165,6 @@ extension GSX {
     public struct Attachment: Sendable, Hashable, Decodable {
         public let reference: String
         public let alt: String?
-        /// Whether the platform publishes the item hidden: per item, or for the whole post on Mastodon and Threads.
         public let spoiler: Bool
     }
 
@@ -191,7 +177,6 @@ extension GSX {
     public enum Block: Sendable, Hashable, Decodable {
         case text(String)
         case media(items: [Item], layout: Layout?)
-        /// An attached file shown in place, for media no media block can show.
         case file(Item)
         case separator
 
@@ -223,7 +208,6 @@ extension GSX {
     public struct Field: Sendable, Hashable, Decodable {
         public let name: FieldName
         public let text: String
-        /// UTF-16 ranges of links in `text`.
         public let links: [Range<Int>]
         public let entities: [Entity]
     }
@@ -238,7 +222,6 @@ extension GSX {
         }
 
         public let style: Style
-        /// A range of the field text in the target's `offsets` unit.
         public let range: Range<Int>
         public let value: String?
         public let format: Format?
@@ -260,7 +243,6 @@ extension GSX {
         public let unit: Unit
         public let value: Int
         public let maximum: Int?
-        /// Per-item limits: the block and the item in it on blocks targets, else the index in `items`.
         public let block: Int?
         public let item: Int?
     }
@@ -304,12 +286,10 @@ extension GSX {
         public let kind: ChangeClass
         public let feature: Feature
         public let reason: String
-        /// The reason in upper case when `kind` is `.blocked`.
         public let code: String?
         public let field: FieldName
         public let range: Range<Int>?
         public let truncated: Truncated?
-        /// Alt and spoiler changes: the block and the item in it on blocks targets, else the index in `items`.
         public let block: Int?
         public let item: Int?
 
@@ -341,14 +321,10 @@ extension GSX {
         public let offsets: Offsets?
         public let digest: String
         public let manifest: String
-        /// Every code a blocked change of this target can carry.
         public let codes: [String]
-        /// Whether `overflow: .thread` applies.
         public let threads: Bool
-        /// Facts that can change this target's projection, in their wire spelling, such as `maxCharacters`.
         public let facts: [FactName]
         public let fields: [TargetField]
-        /// At most one limit applies to one field, unit, placement and media kind.
         public let limits: [Limit]
         public let features: [Rule]
         public let media: MediaCapabilities
@@ -361,11 +337,9 @@ extension GSX {
 
         public let name: FieldName
         public let required: Bool
-        /// The media kind the field needs.
         public let media: Media
     }
 
-    /// A fixed limit has `maximum` and no `fact`; a fact with a default has both; a fact without a default has `fact` only; an unlimited count has neither.
     public struct Limit: Sendable, Hashable, Decodable {
         public enum Media: String, Sendable, Hashable, Decodable {
             case any, with, without, image, video, gif, audio
@@ -378,15 +352,12 @@ extension GSX {
         public let field: FieldName
         public let unit: Unit
         public let maximum: Int?
-        /// The fact in its wire spelling, such as `maxCharacters`.
         public let fact: FactName?
-        /// `nil` means every placement.
         public let placements: [Placement]?
         public let media: Media
         public let rendering: Rendering
     }
 
-    /// A feature's default outcome and the conditional outcomes that replace it.
     public struct Rule: Sendable, Hashable, Decodable {
         public struct Condition: Sendable, Hashable, Decodable {
             public enum When: String, Sendable, Hashable, Decodable {
@@ -429,20 +400,15 @@ extension GSX {
 
         public struct Group: Sendable, Hashable, Decodable {
             public let layout: Layout
-            /// Item formats placed in a group of this layout.
             public let formats: [MediaFact.Format]
             public let minimum: Int
             public let maximum: Int
         }
 
-        /// Item formats published as media; where `inline` is read, only inline items of these formats are placed.
         public let formats: [MediaFact.Format]
-        /// Item formats whose alt the projection publishes.
         public let alt: [MediaFact.Format]
         public let spoiler: Spoiler
-        /// Whether `MediaFact.inline` is read.
         public let inline: Bool
-        /// Group layouts rendered as a group; empty when none.
         public let groups: [Group]
     }
 

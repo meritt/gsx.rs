@@ -140,28 +140,20 @@ export type Wire = { document: Document } | { error: WireError };
 export interface Facts {
   media?: 'image' | 'video' | 'gif' | 'audio' | null;
   mediaCount?: number | null;
-  /** Selects the limits declared for this placement; without it, or when the target declares none there, the first of post, reel, story that declares one. */
   placement?: 'post' | 'reel' | 'story' | null;
   title?: string | null;
-  /** Appended after the body, or replacing a blank body, on targets that declare `target_url`; never cut. */
   targetUrl?: string | null;
   maxCharacters?: number | null;
   charactersReservedPerUrl?: number | null;
   captionLimit?: number | null;
-  /** Mastodon instance media description limit in code points; without it alt is not fitted. */
   descriptionLimit?: number | null;
-  /** Instagram hashtags allowed in a caption; 5 without it. */
   hashtagLimit?: number | null;
-  /** Mastodon content warning: not rendered, but counted with the text against the status limit. */
   spoilerText?: string | null;
-  /** What a body that does not fit becomes: cut to the limit, or a thread of posts where the target publishes threads. */
   overflow?: 'truncate' | 'thread' | null;
   entitiesAllowed?: boolean;
-  /** The media the caller publishes. A referenced id missing from a given list was dropped; without the list, attaching targets treat every id as attached. */
   items?: Iterable<MediaFact> | null;
 }
 
-/** An attached media item, matched to media references by `id`. */
 export interface MediaFact {
   id: string;
   format: 'image' | 'gif' | 'video' | 'audio';
@@ -229,7 +221,6 @@ export type Feature =
   | 'hashtag'
   | 'mention';
 
-/** Entity ranges are in the target's `offsets` unit; links are UTF-16 ranges of the field text. */
 export interface Entity {
   style: Style;
   range: Range;
@@ -249,7 +240,6 @@ export interface Measurement {
   unit: Unit;
   value: number;
   maximum: number | null;
-  /** Per-item limits: the block and the item in it on blocks targets, else the index in `items`. */
   block?: number;
   item?: number;
 }
@@ -263,7 +253,6 @@ export interface Item {
 export type Block =
   | { text: string }
   | { items: Item[]; layout: Layout | null }
-  /** An attached file shown in place, for media no media block can show. */
   | { file: Item }
   | { separator: true };
 
@@ -278,12 +267,10 @@ export interface Change {
   class: Class;
   feature: Feature;
   reason: string;
-  /** The reason in upper case when the change is blocked. */
   code: string | null;
   field: FieldName;
   range: Range | null;
   truncated: Truncated | null;
-  /** Alt and spoiler changes: the block and the item in it on blocks targets, else the index in `items`. */
   block?: number;
   item?: number;
 }
@@ -292,14 +279,10 @@ export interface Projection {
   fields: Field[];
   measurements: Measurement[];
   changes: Change[];
-  /** Diagnostics of the parsed document, as in `Document.diagnostics`. */
   diagnostics: Diagnostic[];
   media: string[];
-  /** Present for targets of the `blocks/1` form only. */
   blocks?: Block[];
-  /** Media attached to the message with published alt and spoiler state: every item outside the `blocks/1` form, items no block can show on Slack blocks; omitted when empty. */
   items?: Attachment[];
-  /** With `overflow: 'thread'`, when the body did not fit: every post of the thread in order; the top level repeats the first. */
   parts?: Part[];
 }
 
@@ -308,16 +291,13 @@ export interface Part {
   measurements: Measurement[];
   media: string[];
   items: Attachment[];
-  /** UTF-16 range of the part's source in the original input; exact where the rendered text matches its source, otherwise covering and possibly overlapping a neighbor. */
   range: Range;
-  /** Where the split after this part falls; null on the last part. */
   boundary: 'paragraph' | 'sentence' | 'word' | 'grapheme' | null;
 }
 
 export interface Attachment {
   reference: string;
   alt: string | null;
-  /** Whether the platform publishes the item hidden: per item, or for the whole post on Mastodon and Threads. */
   spoiler: boolean;
 }
 
@@ -331,14 +311,10 @@ export interface Target {
   offsets: 'utf8' | 'utf16' | null;
   digest: string;
   manifest: string;
-  /** Every code a blocked change of this target can carry. */
   codes: string[];
-  /** Whether `overflow: 'thread'` applies. */
   threads: boolean;
-  /** Facts that can change this target's projection, in the order of `Facts`. */
   facts: (keyof Facts)[];
   fields: TargetField[];
-  /** At most one limit applies to one field, unit, placement and media kind. */
   limits: Limit[];
   features: Rule[];
   media: MediaCapabilities;
@@ -347,17 +323,14 @@ export interface Target {
 export interface TargetField {
   name: FieldName;
   required: boolean;
-  /** The media kind the field needs. */
   media: 'any' | 'image' | 'video';
 }
 
-/** A fixed limit has `maximum` and no `fact`; a fact with a default has both; a fact without a default has `fact` only; an unlimited count has neither. */
 export interface Limit {
   field: FieldName;
   unit: Unit;
   maximum: number | null;
   fact: 'maxCharacters' | 'captionLimit' | 'descriptionLimit' | 'hashtagLimit' | null;
-  /** `null` means every placement. */
   placements: ('post' | 'reel' | 'story')[] | null;
   media: 'any' | 'with' | 'without' | 'image' | 'video' | 'gif' | 'audio';
   rendering: 'payload' | 'visible';
@@ -388,7 +361,6 @@ export type When =
   | 'post'
   | 'blank_lines';
 
-/** A feature's default outcome and the conditional outcomes that replace it. */
 export interface Rule {
   feature: Feature;
   class: Class;
@@ -399,14 +371,10 @@ export interface Rule {
 export type Format = MediaFact['format'];
 
 export interface MediaCapabilities {
-  /** Item formats published as media; where `inline` is read, only inline items of these formats are placed. */
   formats: Format[];
-  /** Item formats whose alt the projection publishes. */
   alt: Format[];
   spoiler: { mode: 'carried' | 'widened' | 'omitted'; formats: Format[] };
-  /** Whether `items[].inline` is read. */
   inline: boolean;
-  /** Group layouts rendered as a group; empty when none. */
   groups: { layout: Layout; formats: Format[]; minimum: number; maximum: number }[];
 }
 

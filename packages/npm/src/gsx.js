@@ -1,4 +1,5 @@
 const VERSION = '@VERSION@';
+const FACT_MAX_ITEMS = Number('@FACT_MAX_ITEMS@');
 
 export class ParseError extends Error {
   constructor({ code, range, details }) {
@@ -81,12 +82,14 @@ export const load = (() => {
   const PLACEMENTS = { __proto__: null, post: 1, reel: 2, story: 3 };
   const OVERFLOWS = { __proto__: null, truncate: 0, thread: 1 };
   const FORMATS = { image: 0, gif: 1, video: 2, audio: 3 };
+  const EMPTY_ITEM_ARRAYS = [[], [], [], []];
 
   function mediaFacts(items) {
     const ids = [];
-    const formats = [];
     const alts = [];
+    const formats = [];
     const flags = [];
+    let size = 0;
 
     for (const { id, format, alt = null, spoiler = false, inline = false } of items) {
       if (typeof id !== 'string' || !id.isWellFormed()) {
@@ -105,12 +108,23 @@ export const load = (() => {
         throw new TypeError('facts.items spoiler and inline must be booleans');
       }
 
-      ids.push(id);
-      formats.push(FORMATS[format]);
-      alts.push(alt ?? undefined);
-      flags.push(Number(spoiler) | (Number(inline) << 1));
+      const native = FORMATS[format];
+      if (size < FACT_MAX_ITEMS) {
+        ids.push(id);
+        alts.push(alt ?? undefined);
+        formats.push(native);
+        flags.push(Number(spoiler) | (Number(inline) << 1));
+      } else if (size === FACT_MAX_ITEMS) {
+        ids.length = 0;
+        alts.length = 0;
+        formats.length = 0;
+        flags.length = 0;
+      }
+      size++;
     }
 
+    if (size > FACT_MAX_ITEMS) return size;
+    if (size === 0) return EMPTY_ITEM_ARRAYS;
     return [ids, Uint8Array.from(formats), alts, Uint8Array.from(flags)];
   }
 
@@ -161,10 +175,12 @@ export const load = (() => {
       return encoder.encodeInto(text, bytes.subarray(at, at + capacity)).written;
     }
 
-    function apply(text, operation, target) {
+    function apply(text, operation, target, refusedCount = 0) {
       if (typeof text !== 'string') {
         throw new TypeError('text must be a string');
       }
+
+      if (refusedCount) return call(() => wasm.refusedItems(refusedCount, target));
 
       if (text.length > units) {
         return call(() => {
@@ -252,10 +268,14 @@ export const load = (() => {
         overflow,
       ];
 
+      const refusedCount = typeof described === 'number' ? described : 0;
       return apply(
         text,
-        (len) => wasm.project(len, ...entries, target, kind, ...limits, entitiesAllowed, items !== null, ...described),
-        target
+        (len) => wasm.project(
+          len, ...entries, target, kind, ...limits, entitiesAllowed, items !== null, ...described
+        ),
+        target,
+        refusedCount
       );
     }
 
