@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "gsx-core"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "boon",
  "cpu-time",
@@ -407,14 +407,14 @@ dependencies = [
 
 [[package]]
 name = "gsx-ffi"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "gsx-core",
 ]
 
 [[package]]
 name = "gsx-wasm"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "gsx-core",
  "wasm-bindgen",
@@ -1242,7 +1242,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "cbindgen",
  "gsx-core",
