@@ -1231,7 +1231,7 @@ Parse medians for v0.3.4 on Apple M1 Pro, macOS 27.2, rustc 1.100.1 and Node.js 
 
 Native projection medians for the 128k document: `telegram-html-rich` 7.31 ms, `facebook-plain` 5.09 ms, `x-plain` 2.20 ms. Per-target results are in the native report.
 
-`gsx.wasm` is 374,610 bytes with `gzip -9`. Cold load is 3.82 ms; the first parse is 4.89 ms. Reproduce with `cargo xtask bench` and `cargo xtask bench --wasm`.
+`gsx.wasm` is 374,677 bytes with `gzip -9`. Cold load is 3.82 ms; the first parse is 4.89 ms. Reproduce with `cargo xtask bench` and `cargo xtask bench --wasm`.
 
 ## Reference
 

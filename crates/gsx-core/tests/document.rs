@@ -123,6 +123,18 @@ fn binds_math_literals_before_other_inline_constructs() {
 }
 
 #[test]
+fn keeps_math_state_out_of_labels_and_links() {
+    for (text, rest) in
+        [("$[][]", "[][]"), ("$x$[][]", "[][]"), ("$x$ https://", " https://"), ("$x$ http://.", " http://.")]
+    {
+        let document = parse(text, &[]).unwrap();
+        let last = document.children()[0].children.last().unwrap();
+        assert_eq!(document.source(last.range), rest, "{text}");
+        assert!(matches!(last.kind, Kind::Text { .. }), "{text}");
+    }
+}
+
+#[test]
 fn escapes_one_character() {
     let document = parse("x \\||a\\|| y ||z||", &[]).unwrap();
     let kinds: Vec<(&str, Provenance)> =
