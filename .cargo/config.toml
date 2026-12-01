@@ -1,2 +1,3 @@
 [alias]
+test-scaling = "test --package gsx-core --locked --release --no-fail-fast --test document --test fit --test project --test serialize -- --ignored --test-threads=1 --nocapture timing_"
 xtask = "run --package xtask --locked --quiet --"

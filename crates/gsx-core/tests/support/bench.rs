@@ -1,5 +1,7 @@
 use serde_json::Value;
 
+pub const BENCH_SCALE_DIVISORS: [usize; 2] = [32, 8];
+
 const BENCH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/bench");
 
 #[derive(Debug)]

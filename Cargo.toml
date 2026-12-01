@@ -63,3 +63,9 @@ opt-level = "s"
 
 [profile.wasm.package."*"]
 opt-level = "z"
+
+[profile.dev.package.gsx-core]
+opt-level = 1
+
+[profile.dev.package.xtask]
+opt-level = 1

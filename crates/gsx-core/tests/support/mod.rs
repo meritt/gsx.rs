@@ -3,6 +3,7 @@
 pub mod bench;
 pub mod html;
 pub mod markup;
+pub mod timing;
 
 use std::collections::{BTreeMap, HashMap};
 

@@ -85,6 +85,7 @@ Replay builds and installs packages as consumers, then compares raw parse, seria
 ```bash
 cargo xtask bench
 cargo xtask bench --wasm
+cargo test-scaling
 cargo bench -p gsx-core --bench instructions
 mkdir -p fuzz/corpus/parse fuzz/corpus/project
 cargo +nightly-2026-11-10 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/gsx.dict -max_len=4096

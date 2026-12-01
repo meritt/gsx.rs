@@ -1,13 +1,17 @@
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
 
 use gsx_core::document::{Details, Document, Error, Limit, parse};
+use gsx_core::project::links::bluesky::{Autolink, autolinks};
 use gsx_core::project::{
     Block, Boundary, Class, Facts, Feature, FieldName, Format, MediaFact, MediaKind, Options, Overflow, Part,
     Placement, Projection, Style, Target, Unit, project, project_with,
 };
 use gsx_core::serialize::serialize;
 use gsx_core::targets::{TARGETS, target};
+
+#[path = "support/timing.rs"]
+mod timing;
+use timing::{best, relative_cost, scales};
 
 fn run(name: &str, markdown: &str, facts: &Facts) -> Projection {
     let document = parse(markdown, &[]).unwrap();
@@ -18,221 +22,512 @@ fn text(projection: &Projection, name: FieldName) -> &str {
     &projection.field(name).unwrap().text
 }
 
-fn best(run: impl Fn()) -> Duration {
-    (0..2)
-        .map(|_| {
-            let started = Instant::now();
-            run();
-            started.elapsed()
-        })
-        .min()
-        .unwrap()
+const THREAD_DEFAULTS: Options = Options { search: None, maximum: None };
+const WHITESPACE_FREE_SIZES: (usize, usize) = (6_000, 4);
+const WHITESPACE_FREE_OPTIONS: Options = Options { search: None, maximum: Some(500) };
+const THREAD_RUN_SIZES: (usize, usize) = (20_000, 4);
+const TINY_PART_SIZES: (usize, usize) = (1_600, 8);
+const WHITESPACE_FREE: [&str; 3] = ["http", "://", "www."];
+const THREAD_PATTERNS: [&str; 3] = ["word ", "x", "One sentence here. "];
+const TINY_PART_PATTERNS: [(&str, usize); 3] = [("word ", 1), ("x", 1), ("*a* https://example.com/c ", 30)];
+const GIANT_WORD_SIZES: [usize; 2] = [16_000, 128_000];
+const MASTODON_HEAVY_URL_SIZES: [usize; 2] = [200, 1_600];
+const HASHTAG_SIZES: [usize; 2] = [16, 64];
+const HASHTAG_TARGETS: [(&str, FieldName); 2] =
+    [("instagram-plain", FieldName::Text), ("youtube-plain", FieldName::Description)];
+
+fn repeat_pair(pattern: &str, (bytes, growth): (usize, usize)) -> [String; 2] {
+    [1, growth].map(|scale| pattern.repeat(scale * (bytes / pattern.len())))
 }
 
-fn scales(short: Duration, long: Duration, factor: u32) -> bool {
-    long < short.max(Duration::from_millis(2)) * factor
+fn giant_word(size: usize) -> String {
+    format!("{} y", "x".repeat(size))
 }
 
-fn fastest(document: &Document, target: &'static Target) -> Duration {
-    let options = Options { search: None, maximum: Some(500) };
-    best(|| {
-        project_with(document, target, &Facts::default(), &options);
-    })
+fn heavy_urls(count: usize) -> String {
+    "word https://example.com/c ".repeat(count)
 }
 
-#[test]
-fn whitespace_free_runs_project_linearly() {
-    for pattern in ["http", "://", "www."] {
-        let times = 6_000 / pattern.len();
-        let small = parse(&pattern.repeat(times), &[]).unwrap();
-        let large = parse(&pattern.repeat(4 * times), &[]).unwrap();
-        for target in TARGETS {
-            let (short, long) = (fastest(&small, target), fastest(&large, target));
-            assert!(scales(short, long, 10), "{} {pattern:?}: {short:?} for {times}, {long:?} for 4x", target.name);
+fn capped_hashtags(paragraphs: usize) -> String {
+    vec!["#a *b* ".repeat(200); paragraphs].join("\n\n")
+}
+
+fn thread_facts() -> Facts<'static> {
+    Facts { overflow: Overflow::Thread, ..Facts::default() }
+}
+
+fn mastodon_heavy_url_facts() -> Facts<'static> {
+    Facts { characters_reserved_per_url: Some(u32::MAX), ..thread_facts() }
+}
+
+fn thread_targets() -> impl Iterator<Item = &'static Target> {
+    TARGETS.iter().copied().filter(|target| target.threads())
+}
+
+fn check_thread(
+    document: &Document,
+    target: &'static Target,
+    facts: &Facts,
+    options: &Options,
+    minimum_parts: usize,
+) -> Projection {
+    let projection = project_with(document, target, facts, options);
+    assert!(projection.parts.len() >= minimum_parts, "{} split into {} parts", target.name, projection.parts.len());
+    assert_eq!(projection.fields, projection.parts[0].fields, "{}", target.name);
+    let mut end = 0;
+    let document_end = document.end().offset;
+    for (index, part) in projection.parts.iter().enumerate() {
+        assert!(end <= part.range.start && part.range.start < part.range.end, "{} part {index}", target.name);
+        assert!(part.range.end <= document_end, "{} part {index}", target.name);
+        assert_eq!(part.boundary.is_some(), index + 1 < projection.parts.len(), "{} part {index}", target.name);
+        assert!(!part.fields[0].text.is_empty(), "{} part {index}", target.name);
+        for measurement in &part.measurements {
+            assert!(
+                measurement.maximum.is_none_or(|maximum| measurement.value <= maximum),
+                "{} part {index}: {measurement:?}",
+                target.name
+            );
         }
+        end = part.range.end;
     }
+    projection
 }
 
-#[test]
-fn threads_split_linearly() {
-    let threaded = |document: &Document, target: &'static Target| {
-        let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
-        best(|| assert!(project(document, target, &facts).parts.len() > 1, "{} did not split", target.name))
-    };
-    for pattern in ["word ", "x", "One sentence here. "] {
-        let times = 20_000 / pattern.len();
-        let small = parse(&pattern.repeat(times), &[]).unwrap();
-        let large = parse(&pattern.repeat(4 * times), &[]).unwrap();
-        for target in TARGETS.iter().filter(|target| target.threads()) {
-            let (short, long) = (threaded(&small, target), threaded(&large, target));
-            assert!(scales(short, long, 10), "{} {pattern:?}: {short:?} for {times}, {long:?} for 4x", target.name);
-        }
-    }
-}
-
-#[test]
-fn threads_of_tiny_parts_split_linearly() {
-    let threaded = |document: &Document, target: &'static Target, maximum: usize| {
-        let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
-        let options = Options { search: None, maximum: Some(maximum) };
-        best(|| {
-            let parts = project_with(document, target, &facts, &options).parts.len();
-            assert!(parts > 50, "{} split into {parts} parts", target.name);
-        })
-    };
-    for (pattern, maximum) in [("word ", 1), ("x", 1), ("*a* https://example.com/c ", 30)] {
-        let times = 1_600 / pattern.len();
-        let small = parse(&pattern.repeat(times), &[]).unwrap();
-        let large = parse(&pattern.repeat(8 * times), &[]).unwrap();
-        for target in TARGETS.iter().filter(|target| target.threads()) {
-            let (short, long) = (threaded(&small, target, maximum), threaded(&large, target, maximum));
-            assert!(scales(short, long, 16), "{} {pattern:?}: {short:?} for {times}, {long:?} for 8x", target.name);
-        }
-    }
-}
-
-#[test]
-fn threads_cut_a_giant_word_linearly() {
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
-    let document = |length: usize| parse(&format!("{} y", "x".repeat(length)), &[]).unwrap();
-    let (small, large) = (document(16_000), document(128_000));
-    for target in TARGETS.iter().filter(|target| target.threads()) {
-        let fastest = |document: &Document| {
-            best(|| assert!(project(document, target, &facts).parts.len() > 1, "{} did not split", target.name))
-        };
-        let (short, long) = (fastest(&small), fastest(&large));
-        assert!(scales(short, long, 16), "{}: {short:?} for 16000, {long:?} for 128000", target.name);
-    }
-}
-
-#[test]
-fn threads_far_below_a_large_maximum_split_linearly() {
-    let facts = Facts { overflow: Overflow::Thread, characters_reserved_per_url: Some(u32::MAX), ..Facts::default() };
-    let options = Options { search: None, maximum: Some(1_000_000) };
-    let target = target("mastodon-plain").unwrap();
-    let document = |times: usize| parse(&"word https://example.com/c ".repeat(times), &[]).unwrap();
-    let (small, large) = (document(200), document(1_600));
-    let fastest = |document: &Document| {
-        best(|| {
-            let parts = project_with(document, target, &facts, &options).parts.len();
-            assert!(parts > 50, "split into {parts} parts");
-        })
-    };
-    let (short, long) = (fastest(&small), fastest(&large));
-    assert!(scales(short, long, 16), "{short:?} for 200, {long:?} for 1600");
-}
-
-#[test]
-fn capped_hashtags_project_linearly() {
-    let document = |paragraphs: usize| parse(&vec!["#a *b* ".repeat(200); paragraphs].join("\n\n"), &[]).unwrap();
-    let (small, large) = (document(16), document(64));
-    for name in ["instagram-plain", "youtube-plain"] {
-        let target = target(name).unwrap();
-        let fastest = |document: &Document| {
-            best(|| {
-                let projection = project(document, target, &Facts::default());
-                assert!(projection.changes.iter().any(|change| change.feature == Feature::Hashtag));
-            })
-        };
-        let (short, long) = (fastest(&small), fastest(&large));
-        assert!(scales(short, long, 10), "{name}: {short:?} for 16 paragraphs, {long:?} for 64");
-    }
-}
-
-fn seconds_per_byte(markdown: &str, name: &str, facts: &Facts) -> f64 {
-    let document = parse(markdown, &[]).unwrap();
-    let target = target(name).unwrap();
-    let mut best = f64::MAX;
-    for _ in 0..3 {
-        let start = Instant::now();
-        let mut runs = 0_u32;
-        while runs == 0 || start.elapsed() < Duration::from_millis(5) {
-            let _ = project_with(&document, target, facts, &Options::default());
-            runs += 1;
-        }
-        best = best.min(start.elapsed().as_secs_f64() / f64::from(runs) / markdown.len() as f64);
-    }
-    best
-}
-
-#[test]
-fn strips_closing_parentheses_after_bluesky_links_in_linear_time() {
-    let text = |tail: &str, times: usize| format!("https&#58;//a{} x", tail.repeat(times));
-    let facts = Facts::default();
-    let document = parse(&text(")", 8), &[]).unwrap();
-    let projection = project_with(&document, target("bluesky-entities").unwrap(), &facts, &Options::default());
-    let entities = &projection.field(FieldName::Text).unwrap().entities;
-    assert_eq!(
-        entities.iter().map(|entity| (entity.style, entity.value.as_deref())).collect::<Vec<_>>(),
-        [(Style::Link, Some("https://a/"))]
+fn measure_projections(
+    documents: &[Document; 2],
+    target: &'static Target,
+    facts: &Facts,
+    options: &Options,
+    factor: u32,
+    case: &str,
+) {
+    let [small, large] = documents.each_ref().map(|document| best(|| project_with(document, target, facts, options)));
+    assert!(
+        scales(small, large, factor),
+        "{} {case}: {small:?} for {} bytes, {large:?} for {} bytes (limit {factor}x)",
+        target.name,
+        documents[0].text().len(),
+        documents[1].text().len()
     );
-    let cost = seconds_per_byte(&text(")", 64000), "bluesky-entities", &facts);
-    let growth = cost / seconds_per_byte(&text(")", 16000), "bluesky-entities", &facts);
-    let ratio = cost / seconds_per_byte(&text("a", 64000), "bluesky-entities", &facts);
+}
+
+#[test]
+fn projects_long_whitespace_free_runs() {
+    for pattern in WHITESPACE_FREE {
+        for markdown in repeat_pair(pattern, WHITESPACE_FREE_SIZES) {
+            let document = parse(&markdown, &[]).unwrap();
+            for target in TARGETS {
+                let projection = project_with(&document, target, &Facts::default(), &WHITESPACE_FREE_OPTIONS);
+                let field = projection.fields.iter().find(|field| !field.text.is_empty());
+                let block = projection.blocks.iter().find_map(|block| match block {
+                    Block::Text(text) => Some(text.as_str()),
+                    _ => None,
+                });
+                let rendered = field.map(|field| field.text.as_str()).or(block).unwrap_or_default();
+                assert!(rendered == "…" || rendered.starts_with(pattern), "{} {pattern:?}", target.name);
+                for change in projection.changes.iter().filter(|change| change.truncated.is_some()) {
+                    let range = change.range.unwrap();
+                    assert!(range.start < range.end && range.end <= markdown.len() as u32, "{}", target.name);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_projects_whitespace_free_runs() {
+    for pattern in WHITESPACE_FREE {
+        let documents = repeat_pair(pattern, WHITESPACE_FREE_SIZES).map(|markdown| parse(&markdown, &[]).unwrap());
+        for target in TARGETS {
+            measure_projections(&documents, target, &Facts::default(), &WHITESPACE_FREE_OPTIONS, 10, pattern);
+        }
+    }
+}
+
+#[test]
+fn threads_split_long_runs_at_output_boundaries() {
+    for pattern in THREAD_PATTERNS {
+        for markdown in repeat_pair(pattern, THREAD_RUN_SIZES) {
+            let document = parse(&markdown, &[]).unwrap();
+            for target in thread_targets() {
+                let projection = check_thread(&document, target, &thread_facts(), &THREAD_DEFAULTS, 2);
+                for part in &projection.parts {
+                    assert_eq!(part.fields[0].text, document.source(part.range).trim(), "{}", target.name);
+                }
+                let joined: String = projection.parts.iter().map(|part| part.fields[0].text.as_str()).collect();
+                assert!(joined.bytes().filter(|byte| *byte != b' ').eq(markdown.bytes().filter(|byte| *byte != b' ')));
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_splits_threads() {
+    for pattern in THREAD_PATTERNS {
+        let documents = repeat_pair(pattern, THREAD_RUN_SIZES).map(|markdown| parse(&markdown, &[]).unwrap());
+        for target in thread_targets() {
+            measure_projections(&documents, target, &thread_facts(), &THREAD_DEFAULTS, 10, pattern);
+        }
+    }
+}
+
+#[test]
+fn threads_split_into_tiny_parts_within_the_limit() {
+    for (pattern, maximum) in TINY_PART_PATTERNS {
+        let options = Options { search: None, maximum: Some(maximum) };
+        for markdown in repeat_pair(pattern, TINY_PART_SIZES) {
+            let document = parse(&markdown, &[]).unwrap();
+            for target in thread_targets() {
+                let projection = check_thread(&document, target, &thread_facts(), &options, 51);
+                if maximum == 1 {
+                    let output: String = projection.parts.iter().map(|part| part.fields[0].text.as_str()).collect();
+                    assert!(output.bytes().eq(markdown.bytes().filter(|byte| *byte != b' ')), "{}", target.name);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_splits_threads_of_tiny_parts() {
+    for (pattern, maximum) in TINY_PART_PATTERNS {
+        let options = Options { search: None, maximum: Some(maximum) };
+        let documents = repeat_pair(pattern, TINY_PART_SIZES).map(|markdown| parse(&markdown, &[]).unwrap());
+        for target in thread_targets() {
+            measure_projections(&documents, target, &thread_facts(), &options, 16, pattern);
+        }
+    }
+}
+
+#[test]
+fn threads_cut_giant_words_at_grapheme_boundaries() {
+    for size in GIANT_WORD_SIZES {
+        let markdown = giant_word(size);
+        let document = parse(&markdown, &[]).unwrap();
+        for target in thread_targets() {
+            let projection = check_thread(&document, target, &thread_facts(), &THREAD_DEFAULTS, 2);
+            let name = target.name;
+            let mut previous_end = 0;
+            for (index, part) in projection.parts.iter().enumerate() {
+                let (start, end) = (part.range.start as usize, part.range.end as usize);
+                assert!(markdown[previous_end..start].bytes().all(|byte| byte == b' '), "{name} {size} part {index}");
+                assert_eq!(part.fields[0].text, markdown[start..end].trim(), "{name} {size} part {index}");
+                let boundary = if index + 1 == projection.parts.len() {
+                    None
+                } else if end < size {
+                    Some(Boundary::Grapheme)
+                } else {
+                    Some(Boundary::Word)
+                };
+                assert_eq!(part.boundary, boundary, "{name} {size} part {index}");
+                previous_end = end;
+            }
+            assert_eq!(previous_end, markdown.len(), "{name} {size}");
+
+            if name == "x-plain" {
+                let limit = target
+                    .limits
+                    .iter()
+                    .find(|limit| limit.field == FieldName::Text && limit.unit == Unit::XWeighted)
+                    .unwrap();
+                let capacity = limit.maximum(&gsx_core::measure::Facts::default()).unwrap() as usize;
+                assert_eq!(projection.parts.len(), markdown.len().div_ceil(capacity), "{name} {size}");
+                for (index, part) in projection.parts.iter().enumerate() {
+                    let start = index * capacity;
+                    let end = (start + capacity).min(markdown.len());
+                    assert_eq!(
+                        (part.range.start as usize, part.range.end as usize),
+                        (start, end),
+                        "{name} {size} part {index}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_cuts_giant_words_in_threads() {
+    let documents = GIANT_WORD_SIZES.map(|size| parse(&giant_word(size), &[]).unwrap());
+    for target in thread_targets() {
+        measure_projections(&documents, target, &thread_facts(), &THREAD_DEFAULTS, 16, "giant word");
+    }
+}
+
+const HEAVY_URL_OPTIONS: Options = Options { search: None, maximum: Some(1_000_000) };
+
+#[test]
+fn threads_split_heavy_urls_even_with_a_large_maximum() {
+    for size in MASTODON_HEAVY_URL_SIZES {
+        let target = target("mastodon-plain").unwrap();
+        let document = parse(&heavy_urls(size), &[]).unwrap();
+        let projection = check_thread(&document, target, &mastodon_heavy_url_facts(), &HEAVY_URL_OPTIONS, 51);
+        let joined: String = projection.parts.iter().map(|part| part.fields[0].text.as_str()).collect();
+        assert_eq!(joined.matches("word").count(), size);
+        assert_eq!(joined.matches('…').count(), size);
+        assert_eq!(projection.parts.last().unwrap().range.end as usize, document.text().trim_end().len());
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_splits_threads_with_a_large_maximum() {
+    let documents = MASTODON_HEAVY_URL_SIZES.map(|size| parse(&heavy_urls(size), &[]).unwrap());
+    measure_projections(
+        &documents,
+        target("mastodon-plain").unwrap(),
+        &mastodon_heavy_url_facts(),
+        &HEAVY_URL_OPTIONS,
+        16,
+        "heavy URLs",
+    );
+}
+
+#[test]
+fn projects_long_runs_with_capped_hashtags() {
+    for size in HASHTAG_SIZES {
+        let markdown = capped_hashtags(size);
+        for (name, field) in HASHTAG_TARGETS {
+            let projection = run(name, &markdown, &Facts::default());
+            assert!(projection.changes.iter().any(|change| change.feature == Feature::Hashtag), "{name}");
+            let measured =
+                projection.measurements.iter().find(|item| item.field == field && item.unit == Unit::Hashtags).unwrap();
+            assert!(measured.value > 0 && measured.value <= measured.maximum.unwrap(), "{name}");
+            assert!(text(&projection, field).starts_with("#a b "), "{name}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_projects_capped_hashtags() {
+    let documents = HASHTAG_SIZES.map(|size| parse(&capped_hashtags(size), &[]).unwrap());
+    for (name, _) in HASHTAG_TARGETS {
+        measure_projections(&documents, target(name).unwrap(), &Facts::default(), &Options::default(), 10, "hashtags");
+    }
+}
+
+fn project_growth(inputs: [&str; 2], name: &str, facts: &Facts) -> f64 {
+    let documents = inputs.map(|markdown| parse(markdown, &[]).unwrap());
+    let target = target(name).unwrap();
+    relative_cost(inputs.map(str::len), |side| project(&documents[side], target, facts))
+}
+
+const BLUESKY: &str = "bluesky-entities";
+const PAREN_SIZES: [usize; 2] = [16_000, 64_000];
+
+fn bluesky_link_tail(tail: &str, times: usize) -> String {
+    format!("https&#58;//a{} x", tail.repeat(times))
+}
+
+#[test]
+fn strips_closing_parentheses_after_bluesky_links() {
+    let projection = run(BLUESKY, &bluesky_link_tail(")", 8), &Facts::default());
+    let field = projection.field(FieldName::Text).unwrap();
+    let [entity] = field.entities.as_slice() else { panic!("expected one link") };
+    assert_eq!((entity.style, entity.value.as_deref()), (Style::Link, Some("https://a/")));
+    assert_eq!((entity.range.start, entity.range.end), (0, 9));
+
+    for size in PAREN_SIZES {
+        let markdown = bluesky_link_tail(")", size);
+        let projection = run(BLUESKY, &markdown, &Facts::default());
+        let field = projection.field(FieldName::Text).unwrap();
+        assert!(field.text.ends_with('…') && field.text.len() <= 302, "{size}");
+        assert_eq!(
+            autolinks(&markdown.replace("&#58;", ":")),
+            [Autolink::Link { range: 0..9, uri: "https://a/".to_owned() }]
+        );
+    }
+    let projection = run(BLUESKY, &bluesky_link_tail("a", PAREN_SIZES[1]), &Facts::default());
+    assert_eq!(projection.field(FieldName::Text).unwrap().entities, []);
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_strips_closing_parentheses_after_bluesky_links() {
+    let facts = Facts::default();
+    let [small, large] = PAREN_SIZES.map(|size| bluesky_link_tail(")", size));
+    let letters = bluesky_link_tail("a", PAREN_SIZES[1]);
+    let growth = project_growth([&small, &large], BLUESKY, &facts);
+    let ratio = project_growth([&letters, &large], BLUESKY, &facts);
     assert!(growth <= 2.5, "closing parentheses cost {growth:.1} times more per byte at four times the size");
     assert!(ratio <= 2.0, "closing parentheses cost {ratio:.1} times more per byte than letters");
 }
 
+const BLUESKY_MARKERS: [(&str, &str, Style); 2] = [("tags", "#a", Style::Tag), ("mentions", "@a.bc", Style::Mention)];
+const BLUESKY_MARKER_SIZES: [usize; 2] = [2_000, 8_000];
+
+fn bluesky_link_markers(marker: &str, count: usize) -> String {
+    format!("https&#58;//a.co {marker} ").repeat(count)
+}
+
+fn bluesky_unlinked_markers(marker: &str) -> String {
+    format!("a.co {marker} ").repeat(BLUESKY_MARKER_SIZES[1] * (17 + marker.len()) / (5 + marker.len() + 1))
+}
+
 #[test]
-fn checks_bluesky_tags_and_mentions_against_links_in_linear_time() {
-    for (name, marker) in [("tags", "#a"), ("mentions", "@a.bc")] {
-        let text = |times: usize| format!("https&#58;//a.co {marker} ").repeat(times);
-        let facts = Facts::default();
-        let cost = seconds_per_byte(&text(8000), "bluesky-entities", &facts);
-        let growth = cost / seconds_per_byte(&text(2000), "bluesky-entities", &facts);
-        let unlinked = format!("a.co {marker} ").repeat(8000 * (17 + marker.len()) / (5 + marker.len() + 1));
-        let ratio = cost / seconds_per_byte(&unlinked, "bluesky-entities", &facts);
+fn detects_bluesky_tags_and_mentions_after_links() {
+    for (name, marker, style) in BLUESKY_MARKERS {
+        let [small, large] = BLUESKY_MARKER_SIZES.map(|size| bluesky_link_markers(marker, size));
+        for (markdown, linked) in [(small, true), (large, true), (bluesky_unlinked_markers(marker), false)] {
+            let projection = run(BLUESKY, &markdown, &Facts::default());
+            let field = projection.field(FieldName::Text).unwrap();
+            assert_eq!(field.entities.iter().any(|entity| entity.style == Style::Link), linked, "{name}");
+            let mut markers = field.entities.iter().filter(|entity| entity.style == style).peekable();
+            assert!(markers.peek().is_some(), "{name}, linked {linked}");
+            for entity in markers {
+                assert_eq!(&field.text[entity.range.start as usize..entity.range.end as usize], marker);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_checks_bluesky_tags_and_mentions_against_links() {
+    let facts = Facts::default();
+    for (name, marker, _) in BLUESKY_MARKERS {
+        let [small, large] = BLUESKY_MARKER_SIZES.map(|size| bluesky_link_markers(marker, size));
+        let unlinked = bluesky_unlinked_markers(marker);
+        let growth = project_growth([&small, &large], BLUESKY, &facts);
+        let ratio = project_growth([&unlinked, &large], BLUESKY, &facts);
         assert!(growth <= 2.5, "{name} after links cost {growth:.1} times more per byte at four times the size");
         assert!(ratio <= 2.0, "{name} after links cost {ratio:.1} times more per byte than without links");
     }
 }
 
+const TELEGRAM_ENTITY_SIZES: [usize; 2] = [10, 40];
+
+fn telegram_entity_paragraphs(times: usize) -> String {
+    format!("{}\n\n", "*a* ".repeat(200)).repeat(times)
+}
+
 #[test]
-fn caps_telegram_entities_in_linear_time() {
-    let text = |times: usize| format!("{}\n\n", "*a* ".repeat(200)).repeat(times);
-    let allowed = Facts { entities_allowed: true, ..Facts::default() };
-    let document = parse(&text(1), &[]).unwrap();
-    let projection = project_with(&document, target("telegram-entities").unwrap(), &allowed, &Options::default());
-    assert_eq!(projection.field(FieldName::Text).unwrap().entities.len(), 100);
-    let cost = seconds_per_byte(&text(40), "telegram-entities", &allowed);
-    let growth = cost / seconds_per_byte(&text(10), "telegram-entities", &allowed);
+fn caps_telegram_entities_and_preserves_their_ranges() {
+    let facts = Facts { entities_allowed: true, ..Facts::default() };
+    for size in [1, TELEGRAM_ENTITY_SIZES[0], TELEGRAM_ENTITY_SIZES[1]] {
+        let projection = run("telegram-entities", &telegram_entity_paragraphs(size), &facts);
+        let field = projection.field(FieldName::Text).unwrap();
+        assert_eq!(field.entities.len(), 100);
+        for (index, entity) in field.entities.iter().enumerate() {
+            assert_eq!(entity.style, Style::Italic);
+            assert_eq!((entity.range.start, entity.range.end), ((2 * index) as u32, (2 * index + 1) as u32));
+            assert_eq!(&field.text[entity.range.start as usize..entity.range.end as usize], "a");
+        }
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_caps_telegram_entities() {
+    let facts = Facts { entities_allowed: true, ..Facts::default() };
+    let inputs = TELEGRAM_ENTITY_SIZES.map(telegram_entity_paragraphs);
+    let growth = project_growth(inputs.each_ref().map(String::as_str), "telegram-entities", &facts);
     assert!(growth <= 2.5, "capped entities cost {growth:.1} times more per byte at four times the size");
 }
 
-#[test]
-fn fits_a_repeatedly_placed_alt_once() {
-    let markdown = "::media{id=\"m\"}\n\nText.\n\n".repeat(2000);
-    let seconds = |length: usize| {
-        let alt = "word ".repeat(length / 5);
-        let items = [MediaFact { id: "m", format: Format::Image, alt: Some(&alt), spoiler: false, inline: true }];
-        let facts = Facts { media: Some(MediaKind::Image), media_count: 1, items: Some(&items), ..Facts::default() };
-        let projection = project(&parse(&markdown, &[]).unwrap(), target("discord-blocks").unwrap(), &facts);
-        assert_eq!(projection.blocks.iter().filter(|block| matches!(block, Block::Media { .. })).count(), 2000);
-        seconds_per_byte(&markdown, "discord-blocks", &facts)
-    };
-    let growth = seconds(65_536) / seconds(4096);
-    assert!(growth <= 3.0, "placements cost {growth:.1} times more with a sixteen times longer alt");
+const ALT_SIZES: [usize; 2] = [4096, 65_536];
+const ALT_PLACEMENTS: usize = 2000;
+
+fn repeated_alt_markdown() -> String {
+    "::media{id=\"m\"}\n\nText.\n\n".repeat(ALT_PLACEMENTS)
+}
+
+fn image_item(alt: &str, inline: bool) -> MediaFact<'_> {
+    MediaFact { id: "m", format: Format::Image, alt: Some(alt), spoiler: false, inline }
+}
+
+fn image_facts<'a>(items: &'a [MediaFact<'a>]) -> Facts<'a> {
+    Facts { media: Some(MediaKind::Image), media_count: 1, items: Some(items), ..Facts::default() }
+}
+
+fn long_alt(length: usize) -> String {
+    "word ".repeat(length / 5)
 }
 
 #[test]
-fn measures_rich_captions_in_linear_time() {
-    let items = [MediaFact { id: "m", format: Format::Image, alt: Some("b"), spoiler: false, inline: false }];
-    let facts = Facts { media: Some(MediaKind::Image), media_count: 1, items: Some(&items), ..Facts::default() };
-    let markdown = |figures: usize| "::media{id=\"m\"}\n\n".repeat(figures) + &"a ".repeat(20000);
-    let projection = project(&parse(&markdown(3), &[]).unwrap(), target("telegram-html-rich").unwrap(), &facts);
-    assert_eq!(text(&projection, FieldName::Text).matches("<figcaption>b</figcaption>").count(), 3);
-    let seconds = |figures: usize| {
-        let markdown = markdown(figures);
-        seconds_per_byte(&markdown, "telegram-html-rich", &facts) * markdown.len() as f64
-    };
-    let growth = seconds(2000) / seconds(500) / 4.0;
-    assert!(growth <= 2.0, "captions cost {growth:.1} times more per figure at four times the figures");
-    let markup = |figures: usize| {
-        let markdown = "::media{id=\"m\"}\n".repeat(figures);
-        seconds_per_byte(&markdown, "telegram-html-rich", &facts) * markdown.len() as f64
-    };
-    let growth = markup(15000) / markup(1875) / 8.0;
-    assert!(growth <= 1.6, "figure markup costs {growth:.1} times more per figure at eight times the figures");
+fn fits_alt_for_every_placement() {
+    let document = parse(&repeated_alt_markdown(), &[]).unwrap();
+    for length in ALT_SIZES {
+        let alt = long_alt(length);
+        let items = [image_item(&alt, true)];
+        let projection = project(&document, target("discord-blocks").unwrap(), &image_facts(&items));
+        let placed = projection.blocks.iter().filter_map(|block| match block {
+            Block::Media { items, .. } => Some(items.as_slice()),
+            _ => None,
+        });
+        let expected = format!("{}…", alt[..1023].rsplit_once(' ').unwrap().0);
+        for items in placed.clone() {
+            let [item] = items else { panic!("expected one image per placement") };
+            assert_eq!(item.alt.as_deref(), Some(expected.as_str()));
+        }
+        assert_eq!(placed.count(), ALT_PLACEMENTS);
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_fits_repeatedly_placed_alt() {
+    let markdown = repeated_alt_markdown();
+    let document = parse(&markdown, &[]).unwrap();
+    let target = target("discord-blocks").unwrap();
+    let alts = ALT_SIZES.map(long_alt);
+    let items = alts.each_ref().map(|alt| [image_item(alt, true)]);
+    let facts = items.each_ref().map(|items| image_facts(items));
+    let growth = relative_cost([markdown.len(); 2], |side| project(&document, target, &facts[side]));
+    assert!(growth <= 3.0, "placements cost {growth:.1} times more with a sixteen times longer alt");
+}
+
+const RICH_CAPTIONS: [usize; 2] = [500, 2000];
+const ADJACENT_RICH_CAPTIONS: [usize; 2] = [1875, 15_000];
+
+fn rich_caption_markdown(figures: usize) -> String {
+    "::media{id=\"m\"}\n\n".repeat(figures) + &"a ".repeat(20000)
+}
+
+fn adjacent_rich_captions(figures: usize) -> String {
+    "::media{id=\"m\"}\n".repeat(figures)
+}
+
+#[test]
+fn renders_rich_captions_on_growing_inputs() {
+    let items = [image_item("b", false)];
+    let facts = image_facts(&items);
+    for (markdown, figures) in [3]
+        .into_iter()
+        .chain(RICH_CAPTIONS)
+        .map(|count| (rich_caption_markdown(count), count))
+        .chain(ADJACENT_RICH_CAPTIONS.map(|count| (adjacent_rich_captions(count), count)))
+    {
+        let projection = run("telegram-html-rich", &markdown, &facts);
+        let body = text(&projection, FieldName::Text);
+        assert_eq!(body.matches("<figcaption>b</figcaption>").count(), figures);
+        assert_eq!(body.matches("<img src=\"media:m\"/>").count(), figures);
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_measures_rich_captions() {
+    let items = [image_item("b", false)];
+    let facts = image_facts(&items);
+    for (shape, sizes, maximum, name) in [
+        (rich_caption_markdown as fn(usize) -> String, RICH_CAPTIONS, 2.0, "captions"),
+        (adjacent_rich_captions, ADJACENT_RICH_CAPTIONS, 1.6, "figure markup"),
+    ] {
+        let documents = sizes.map(|figures| parse(&shape(figures), &[]).unwrap());
+        let target = target("telegram-html-rich").unwrap();
+        let growth = relative_cost(sizes, |side| project(&documents[side], target, &facts));
+        assert!(
+            growth <= maximum,
+            "{name} costs {growth:.1} times more per figure at {} times the figures",
+            sizes[1] / sizes[0]
+        );
+    }
 }
 
 fn reasons(projection: &Projection) -> Vec<(Class, Feature, &'static str)> {
@@ -658,17 +953,37 @@ fn thread_parts_split_link_labels_that_exceed_a_part() {
     assert!(joined.matches("word").count() == 94 && joined.contains("(https://a.example.com/)"), "{joined:?}");
 }
 
+const SINGLETON_SIZES: [usize; 2] = [60, 240];
+
+fn singleton_decompositions(count: usize) -> String {
+    "\u{2126}*\u{2126}*".repeat(count)
+}
+
 #[test]
-fn threads_map_singleton_decompositions_linearly() {
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
-    let threaded = |times: usize| {
-        let document = parse(&"\u{2126}*\u{2126}*".repeat(times), &[]).unwrap();
-        best(|| {
-            project(&document, target("x-plain").unwrap(), &facts);
-        })
-    };
-    let (short, long) = (threaded(60), threaded(240));
-    assert!(scales(short, long, 10), "{short:?} for 60, {long:?} for 4x");
+fn threads_map_singleton_decompositions_to_original_ranges() {
+    let target = target("x-plain").unwrap();
+    for size in SINGLETON_SIZES {
+        let document = parse(&singleton_decompositions(size), &[]).unwrap();
+        let output = if size == SINGLETON_SIZES[0] {
+            let projection = project(&document, target, &thread_facts());
+            assert_eq!(projection.parts, [] as [Part; 0]);
+            text(&projection, FieldName::Text).to_owned()
+        } else {
+            let projection = check_thread(&document, target, &thread_facts(), &THREAD_DEFAULTS, 2);
+            assert_eq!(projection.parts[0].range.start, 0);
+            assert_eq!(projection.parts.last().unwrap().range.end as usize, 4 * size - 1);
+            projection.parts.iter().map(|part| part.fields[0].text.as_str()).collect()
+        };
+        assert_eq!(output, "Ω".repeat(2 * size));
+    }
+}
+
+#[test]
+#[ignore = "run cargo test-scaling"]
+fn timing_maps_singleton_decompositions_in_threads() {
+    let target = target("x-plain").unwrap();
+    let documents = SINGLETON_SIZES.map(|size| parse(&singleton_decompositions(size), &[]).unwrap());
+    measure_projections(&documents, target, &thread_facts(), &THREAD_DEFAULTS, 10, "singleton decompositions");
 }
 
 #[test]
@@ -693,7 +1008,7 @@ fn thread_with_one_part_stays_unsplit() {
 
 #[test]
 fn thread_parts_trim_whitespace_at_grapheme_cuts() {
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
+    let facts = thread_facts();
     let options = Options { search: None, maximum: Some(5) };
     let threaded = |name: &str, markdown: &str| {
         project_with(&parse(markdown, &[]).unwrap(), target(name).unwrap(), &facts, &options)
@@ -703,7 +1018,7 @@ fn thread_parts_trim_whitespace_at_grapheme_cuts() {
 
 #[test]
 fn thread_parts_keep_links_whole() {
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
+    let facts = thread_facts();
     let options = Options { search: None, maximum: Some(5) };
     let threaded = |markdown: &str| {
         project_with(&parse(markdown, &[]).unwrap(), target("bluesky-entities").unwrap(), &facts, &options)
@@ -736,7 +1051,7 @@ fn thread_parts_keep_links_whole() {
 
 #[test]
 fn thread_parts_cut_back_before_a_link_fit_their_maximum() {
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
+    let facts = thread_facts();
     let options = Options { search: None, maximum: Some(7) };
     let markdown = "漢字www.example.org[https://example.com](https://example.com)";
     let projection = project_with(&parse(markdown, &[]).unwrap(), target("x-plain").unwrap(), &facts, &options);
@@ -751,7 +1066,7 @@ fn thread_parts_cut_back_before_a_link_fit_their_maximum() {
 
 #[test]
 fn thread_parts_keep_bare_urls_whole() {
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
+    let facts = thread_facts();
     let url = "https://example.com/abcdefghij";
     for name in ["x-plain", "mastodon-plain"] {
         let options = Options { search: None, maximum: Some(25) };
@@ -787,7 +1102,7 @@ fn manifests_are_deterministic_and_distinct() {
 
 #[test]
 fn markup_thread_fills_parts_across_collapsed_blank_lines() {
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
+    let facts = thread_facts();
     let paragraph = "word ".repeat(180);
     let paragraph = paragraph.trim();
     let markdown = format!("{paragraph}{}{paragraph}\n\n{paragraph}", "\n".repeat(300));
@@ -978,7 +1293,7 @@ fn threads_counts_links_above_49864_units_and_reports_part0_range() {
     let urls = (0..7).map(|i| format!("https://e{i}.example/")).collect::<Vec<_>>().join(" ");
     let markdown = format!("{urls}\n\n{}", "a ".repeat(30_000));
     let document = parse(&markdown, &[]).unwrap();
-    let facts = Facts { overflow: Overflow::Thread, ..Facts::default() };
+    let facts = thread_facts();
     let projection = project(&document, target("threads-entities").unwrap(), &facts);
     assert!(projection.parts.len() >= 2);
     assert!(

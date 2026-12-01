@@ -19,6 +19,7 @@ url.workspace = true
 
 [dev-dependencies]
 boon.workspace = true
+cpu-time = "1.0.0"
 criterion.workspace = true
 gungraun.workspace = true
 proptest.workspace = true
