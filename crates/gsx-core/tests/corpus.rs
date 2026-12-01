@@ -6,7 +6,7 @@ use gsx_core::document::{Media, parse};
 use gsx_core::project::{Facts, Format, MediaFact, MediaKind, Overflow, Placement};
 use gsx_core::targets::target;
 use gsx_core::wire;
-use support::{Json, LONE_SURROGATE, difference, records};
+use support::{Json, LONE_SURROGATE, corpus_lines, corpus_path, difference, records};
 
 fn media(case: &Json) -> Vec<Media<'_>> {
     case.get("media")
@@ -147,18 +147,17 @@ fn matches_target_corpus() {
         .chain(records("diagnostics.jsonl"))
         .map(|case| (case.get("id").str().unwrap().to_owned(), case))
         .collect();
-    let dir = format!("{}/../../testdata/corpus/targets", env!("CARGO_MANIFEST_DIR"));
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()).collect();
+    let mut files: Vec<_> =
+        std::fs::read_dir(corpus_path("targets")).unwrap().map(|entry| entry.unwrap().path()).collect();
     files.sort();
     let mut failures = vec![];
     let mut compared = 0;
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
-        let header = Json::parse(text.lines().next().unwrap());
+        let (header, lines) = corpus_lines(&file, &text);
         let name = header.get("target").str().unwrap();
         let target = target(name).unwrap();
-        for line in text.lines().skip(1).filter(|line| !line.is_empty()) {
-            let record = Json::parse(line);
+        for record in lines.map(Json::parse) {
             let id = record.get("id").str().unwrap();
             let input = if record.get("markdown").str().is_some() { &record } else { &inputs[id] };
             let markdown = input.get("markdown").str().unwrap();
