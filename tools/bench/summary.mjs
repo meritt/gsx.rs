@@ -10,6 +10,7 @@ const mib = (kib) => (kib / 1024).toFixed(1);
 const row = (cells) => `| ${cells.join(' | ')} |`;
 
 const native = report.reference.implementation === 'gsx-native';
+const requestedHeap = report.results.some((result) => result.memory.peakRequestedBytes !== undefined);
 const { reference, environment } = report;
 const lines = [
   `${native ? 'gsx' : 'gsx Wasm'} ${reference.commit.slice(0, 7)}${reference.dirty ? ' (dirty)' : ''}, ${native ? `native, ${environment.rustc}` : `Node.js ${environment.node}`}, ${environment.cpu}, ${environment.date.slice(0, 10)}`,
@@ -23,6 +24,9 @@ if (report.cold !== undefined) {
     `Cold start: import ${ms(report.cold.importMs.median)} ms, first parse ${ms(report.cold.firstParseMs.median)} ms.`,
     ''
   );
+}
+if (requestedHeap) {
+  lines.push(report.memory, '');
 }
 lines.push(
   row(['Case', 'UTF-16 units', 'Outcome', 'Parse median, ms', 'p95, ms', native ? 'Peak heap +MiB' : 'Peak RSS +MiB']),
@@ -43,24 +47,34 @@ for (const result of report.results) {
 }
 
 const projected = (report.targets ?? []).length === 0 ? [] : report.results.filter((result) => result.projections);
-if (projected.length > 0) {
+const targetTable = (caption, cell) => {
+  if (projected.length === 0) return;
   lines.push(
     '',
-    'Projection median, ms; * fitted to the limit.',
+    caption,
     '',
     row(['Target', ...projected.map((result) => result.id)]),
-    row(['---', ...projected.map(() => '---:')])
+    row(['---', ...projected.map(() => '---:')]),
+    ...report.targets.map((target) => row([target, ...projected.map((result) => cell(result.projections[target]))]))
   );
-  for (const target of report.targets) {
-    lines.push(
-      row([
-        target,
-        ...projected.map((result) => {
-          const value = result.projections[target];
-          return `${ms(value.median)}${value.fitted ? '*' : ''}`;
-        })
-      ])
-    );
+};
+targetTable('Projection median, ms; * fitted to the limit.', ({ median, fitted }) => `${ms(median)}${fitted ? '*' : ''}`);
+if (requestedHeap) {
+  targetTable(
+    'Projection peak requested MiB / allocation calls.',
+    ({ memory }) => `${mib(memory.deltaKiB)} / ${memory.allocations}`
+  );
+}
+const serialized = report.results.filter((result) => result.serialize);
+if (serialized.length > 0) {
+  lines.push(
+    '',
+    row(['Case', 'Serialize median, ms', 'p95, ms', 'Peak requested MiB', 'Allocation calls', 'Output bytes']),
+    row(['---', '---:', '---:', '---:', '---:', '---:'])
+  );
+  for (const { id, serialize } of serialized) {
+    const { median, p95, memory, bytes } = serialize;
+    lines.push(row([id, ms(median), ms(p95), mib(memory.deltaKiB), memory.allocations, bytes]));
   }
 }
 writeFileSync(output, `${lines.join('\n')}\n`);
