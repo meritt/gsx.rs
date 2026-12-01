@@ -13,7 +13,7 @@ The `gsx/1` markup for posts and messages. One Rust core parses, serializes and 
 SwiftPM dependency:
 
 ```swift
-.package(url: "https://github.com/meritt/gsx.rs", exact: "0.3.3")
+.package(url: "https://github.com/meritt/gsx.rs", exact: "0.3.4")
 ```
 
 Package platforms and loading: [bindings](docs/decisions/bindings.md#packages).
@@ -101,7 +101,7 @@ Binding projections carry the document diagnostics. Rust exposes them on the par
 ## Formatting
 
 ```markdown
-# gsx 0.2 is out
+# gsx 0.3 is out
 
 **Native projections** for 19 targets, from Telegram to TikTok. Write *once*, publish everywhere.
 
@@ -129,7 +129,7 @@ Release stream ::time[11 November, 18:00 TRT]{datetime="2026-11-11T18:00:00+03:0
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>&lt;b&gt;gsx 0.2 is out&lt;/b&gt;<br>
+<p><code>&lt;b&gt;gsx 0.3 is out&lt;/b&gt;<br>
 <br>
 &lt;b&gt;Native projections&lt;/b&gt; for 19 targets, from Telegram to TikTok. Write &lt;i&gt;once&lt;/i&gt;, publish everywhere.<br>
 <br>
@@ -158,7 +158,7 @@ Release stream &lt;tg-time unix=&quot;1794409200&quot;&gt;11 November, 18:00 TRT
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><b>gsx 0.2 is out</b></p>
+<p><b>gsx 0.3 is out</b></p>
 <p><b>Native projections</b> for 19 targets, from Telegram to TikTok. Write <i>once</i>, publish everywhere.</p>
 <p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p>
 <blockquote>Keep the message. Adapt the formatting.</blockquote>
@@ -176,12 +176,12 @@ Release stream &lt;tg-time unix=&quot;1794409200&quot;&gt;11 November, 18:00 TRT
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>&lt;b&gt;gsx 0.2 is out&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;b&gt;Native projections&lt;/b&gt; for 19 targets, from Telegram to TikTok. Write &lt;i&gt;once&lt;/i&gt;, publish everywhere.&lt;br&gt;&lt;br&gt;Read the &lt;u&gt;&lt;a href=&quot;https://example.com/changelog&quot;&gt;changelog&lt;/a&gt;&lt;/u&gt; or run &lt;code&gt;pnpm add @meritt/gsx-wasm&lt;/code&gt;.&lt;tg-slideshow&gt;&lt;img src=&quot;media:banner&quot;/&gt;&lt;img src=&quot;media:preview&quot;/&gt;&lt;figcaption&gt;1. gsx 0.2: one source, native projections&lt;br&gt;2. The same post adapted for Telegram and Discord&lt;/figcaption&gt;&lt;/tg-slideshow&gt;&lt;blockquote&gt;Keep the message. Adapt the formatting.&lt;/blockquote&gt;&lt;ul&gt;&lt;li&gt;&lt;mark&gt;One Rust core&lt;/mark&gt; across all bindings&lt;/li&gt;&lt;li&gt;&lt;s&gt;Per-platform markup&lt;/s&gt; one GSX document&lt;/li&gt;&lt;li&gt;&lt;u&gt;Explicit limits&lt;/u&gt; and transformation reports&lt;/li&gt;&lt;li&gt;&lt;tg-spoiler&gt;A surprise&lt;/tg-spoiler&gt; for Discord users&lt;/li&gt;&lt;/ul&gt;&lt;br&gt;&lt;br&gt;Release stream &lt;tg-time unix=&quot;1794409200&quot;&gt;11 November, 18:00 TRT&lt;/tg-time&gt;. Thanks @meritt! #release #rust</code></p>
+<p><code>&lt;b&gt;gsx 0.3 is out&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;b&gt;Native projections&lt;/b&gt; for 19 targets, from Telegram to TikTok. Write &lt;i&gt;once&lt;/i&gt;, publish everywhere.&lt;br&gt;&lt;br&gt;Read the &lt;u&gt;&lt;a href=&quot;https://example.com/changelog&quot;&gt;changelog&lt;/a&gt;&lt;/u&gt; or run &lt;code&gt;pnpm add @meritt/gsx-wasm&lt;/code&gt;.&lt;tg-slideshow&gt;&lt;img src=&quot;media:banner&quot;/&gt;&lt;img src=&quot;media:preview&quot;/&gt;&lt;figcaption&gt;1. gsx 0.3: one source, native projections&lt;br&gt;2. The same post adapted for Telegram and Discord&lt;/figcaption&gt;&lt;/tg-slideshow&gt;&lt;blockquote&gt;Keep the message. Adapt the formatting.&lt;/blockquote&gt;&lt;ul&gt;&lt;li&gt;&lt;mark&gt;One Rust core&lt;/mark&gt; across all bindings&lt;/li&gt;&lt;li&gt;&lt;s&gt;Per-platform markup&lt;/s&gt; one GSX document&lt;/li&gt;&lt;li&gt;&lt;u&gt;Explicit limits&lt;/u&gt; and transformation reports&lt;/li&gt;&lt;li&gt;&lt;tg-spoiler&gt;A surprise&lt;/tg-spoiler&gt; for Discord users&lt;/li&gt;&lt;/ul&gt;&lt;br&gt;&lt;br&gt;Release stream &lt;tg-time unix=&quot;1794409200&quot;&gt;11 November, 18:00 TRT&lt;/tg-time&gt;. Thanks @meritt! #release #rust</code></p>
 <p><strong>items</strong></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -192,7 +192,7 @@ Release stream &lt;tg-time unix=&quot;1794409200&quot;&gt;11 November, 18:00 TRT
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><b>gsx 0.2 is out</b></p><p><b>Native projections</b> for 19 targets, from Telegram to TikTok. Write <i>once</i>, publish everywhere.</p><p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p><p><em>Carousel · 2 images</em><br><code>media:banner</code> <code>media:preview</code></p><blockquote>Keep the message. Adapt the formatting.</blockquote><ul><li><mark>One Rust core</mark> across all bindings</li><li><del>Per-platform markup</del> one GSX document</li><li><ins>Explicit limits</ins> and transformation reports</li><li><span title="A surprise">████████</span> for Discord users</li></ul><p>Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</p>
+<p><b>gsx 0.3 is out</b></p><p><b>Native projections</b> for 19 targets, from Telegram to TikTok. Write <i>once</i>, publish everywhere.</p><p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p><p><em>Carousel · 2 images</em><br><code>media:banner</code> <code>media:preview</code></p><blockquote>Keep the message. Adapt the formatting.</blockquote><ul><li><mark>One Rust core</mark> across all bindings</li><li><del>Per-platform markup</del> one GSX document</li><li><ins>Explicit limits</ins> and transformation reports</li><li><span title="A surprise">████████</span> for Discord users</li></ul><p>Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</p>
 </td>
 </tr></tbody>
 </table>
@@ -205,7 +205,7 @@ Release stream &lt;tg-time unix=&quot;1794409200&quot;&gt;11 November, 18:00 TRT
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -286,7 +286,7 @@ Keep the message. Adapt the…</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div><strong>gsx 0.2 is out</strong><br>
+<div><strong>gsx 0.3 is out</strong><br>
 <br>
 <strong>Native projections</strong> for 19 targets, from Telegram to TikTok. Write <em>once</em>, publish everywhere.<br>
 <br>
@@ -310,7 +310,7 @@ Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>**gsx 0.2 is out**<br>
+<p><code>**gsx 0.3 is out**<br>
 <br>
 **Native projections** for 19 targets, from Telegram to TikTok. Write *once*, publish everywhere.<br>
 <br>
@@ -328,7 +328,7 @@ Release stream &lt;t:1794409200:f&gt;. Thanks @meritt\! #release #rust</code></p
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -339,7 +339,7 @@ Release stream &lt;t:1794409200:f&gt;. Thanks @meritt\! #release #rust</code></p
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><strong>gsx 0.2 is out</strong></p>
+<p><strong>gsx 0.3 is out</strong></p>
 <p><strong>Native projections</strong> for 19 targets, from Telegram to TikTok. Write <em>once</em>, publish everywhere.</p>
 <p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p>
 <blockquote>Keep the message. Adapt the formatting.</blockquote>
@@ -359,13 +359,13 @@ Release stream &lt;t:1794409200:f&gt;. Thanks @meritt\! #release #rust</code></p
 <p><strong>blocks</strong></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;**gsx 0.2 is out**\n\n**Native projections** for 19 targets, from Telegram to TikTok. Write *once*, publish everywhere.\n\nRead the __[changelog](https://example.com/changelog)__ or run `pnpm add @meritt/gsx-wasm`.\n\n&quot;<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;**gsx 0.3 is out**\n\n**Native projections** for 19 targets, from Telegram to TikTok. Write *once*, publish everywhere.\n\nRead the __[changelog](https://example.com/changelog)__ or run `pnpm add @meritt/gsx-wasm`.&quot;<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;items&quot;: [<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br>
 &nbsp;&nbsp;&nbsp;&nbsp;],<br>
@@ -382,12 +382,12 @@ Release stream &lt;t:1794409200:f&gt;. Thanks @meritt\! #release #rust</code></p
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;layout&quot;: null<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;\n\n&gt; Keep the message. Adapt the formatting.\n\n- One Rust core across all bindings\n- ~~Per\\-platform markup~~ one GSX document\n- __Explicit limits__ and transformation reports\n- ||A surprise|| for Discord users\n\nRelease stream &lt;t:1794409200:f&gt;. Thanks @meritt\\! #release #rust&quot;<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;&gt; Keep the message. Adapt the formatting.\n\n- One Rust core across all bindings\n- ~~Per\\-platform markup~~ one GSX document\n- __Explicit limits__ and transformation reports\n- ||A surprise|| for Discord users\n\nRelease stream &lt;t:1794409200:f&gt;. Thanks @meritt\\! #release #rust&quot;<br>
 &nbsp;&nbsp;}<br>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><strong>gsx 0.2 is out</strong></p>
+<p><strong>gsx 0.3 is out</strong></p>
 <p><strong>Native projections</strong> for 19 targets, from Telegram to TikTok. Write <em>once</em>, publish everywhere.</p>
 <p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p>
 <p><em>Image</em><br><code>media:banner</code></p>
@@ -411,7 +411,7 @@ Release stream &lt;t:1794409200:f&gt;. Thanks @meritt\! #release #rust</code></p
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>**gsx 0.2 is out**<br>
+<p><code>**gsx 0.3 is out**<br>
 <br>
 **Native projections** for 19 targets, from Telegram to TikTok. Write *once*, publish everywhere.<br>
 <br>
@@ -429,7 +429,7 @@ Release stream &lt;!date^1794409200^{date_short} {time}|11 November, 18:00 TRT&g
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -440,7 +440,7 @@ Release stream &lt;!date^1794409200^{date_short} {time}|11 November, 18:00 TRT&g
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><strong>gsx 0.2 is out</strong></p>
+<p><strong>gsx 0.3 is out</strong></p>
 <p><strong>Native projections</strong> for 19 targets, from Telegram to TikTok. Write <em>once</em>, publish everywhere.</p>
 <p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p>
 <blockquote>Keep the message. Adapt the formatting.</blockquote>
@@ -460,13 +460,13 @@ Release stream &lt;!date^1794409200^{date_short} {time}|11 November, 18:00 TRT&g
 <p><strong>blocks</strong></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;**gsx 0.2 is out**\n\n**Native projections** for 19 targets, from Telegram to TikTok. Write *once*, publish everywhere.\n\nRead the [changelog](https://example.com/changelog) or run `pnpm add @meritt/gsx-wasm`.\n\n&quot;<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;**gsx 0.3 is out**\n\n**Native projections** for 19 targets, from Telegram to TikTok. Write *once*, publish everywhere.\n\nRead the [changelog](https://example.com/changelog) or run `pnpm add @meritt/gsx-wasm`.&quot;<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;items&quot;: [<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br>
@@ -478,12 +478,12 @@ Release stream &lt;!date^1794409200^{date_short} {time}|11 November, 18:00 TRT&g
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;layout&quot;: &quot;slideshow&quot;<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;\n\n&gt; Keep the message. Adapt the formatting.\n\n- One Rust core across all bindings\n- ~~Per\\-platform markup~~ one GSX document\n- Explicit limits and transformation reports\n- A surprise for Discord users\n\nRelease stream &lt;!date^1794409200^{date_short} {time}|11 November, 18:00 TRT&gt;. Thanks @meritt\\! #release #rust&quot;<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;text&quot;: &quot;&gt; Keep the message. Adapt the formatting.\n\n- One Rust core across all bindings\n- ~~Per\\-platform markup~~ one GSX document\n- Explicit limits and transformation reports\n- A surprise for Discord users\n\nRelease stream &lt;!date^1794409200^{date_short} {time}|11 November, 18:00 TRT&gt;. Thanks @meritt\\! #release #rust&quot;<br>
 &nbsp;&nbsp;}<br>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><strong>gsx 0.2 is out</strong></p>
+<p><strong>gsx 0.3 is out</strong></p>
 <p><strong>Native projections</strong> for 19 targets, from Telegram to TikTok. Write <em>once</em>, publish everywhere.</p>
 <p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p>
 <p><em>Carousel · 2 images</em><br><code>media:banner</code> <code>media:preview</code></p>
@@ -501,7 +501,7 @@ Release stream &lt;!date^1794409200^{date_short} {time}|11 November, 18:00 TRT&g
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -519,7 +519,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -530,7 +530,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -561,7 +561,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>&lt;b&gt;gsx 0.2 is out&lt;/b&gt;<br>
+<p><code>&lt;b&gt;gsx 0.3 is out&lt;/b&gt;<br>
 <br>
 &lt;b&gt;Native projections&lt;/b&gt; for 19 targets, from Telegram to TikTok. Write &lt;i&gt;once&lt;/i&gt;, publish everywhere.<br>
 <br>
@@ -590,7 +590,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><b>gsx 0.2 is out</b></p>
+<p><b>gsx 0.3 is out</b></p>
 <p><b>Native projections</b> for 19 targets, from Telegram to TikTok. Write <i>once</i>, publish everywhere.</p>
 <p>Read the <a href="https://example.com/changelog">changelog</a> or run <code>pnpm add @meritt/gsx-wasm</code>.</p>
 <blockquote>Keep the message. Adapt the formatting.</blockquote>
@@ -614,7 +614,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -640,7 +640,7 @@ Read the changelog or run pnpm add @meritt/gsx-wasm.<br>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -651,7 +651,7 @@ Read the changelog or run pnpm add @meritt/gsx-wasm.<br>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -679,7 +679,7 @@ Read the <a href="https://example.com/changelog">changelog</a> or run pnpm add @
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -708,7 +708,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -719,7 +719,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -751,7 +751,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -765,7 +765,7 @@ Read the changelog (https://example.com/changelog) or run pnpm add @meritt/gsx-w
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -776,7 +776,7 @@ Read the changelog (https://example.com/changelog) or run pnpm add @meritt/gsx-w
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -803,7 +803,7 @@ Read the changelog (<a href="https://example.com/changelog">https://example.com/
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -821,7 +821,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -832,7 +832,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -863,7 +863,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -881,7 +881,7 @@ Release stream 11 November, 18:00 TRT. Thanks \@meritt! #release #rust</code></p
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -892,7 +892,7 @@ Release stream 11 November, 18:00 TRT. Thanks \@meritt! #release #rust</code></p
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -923,7 +923,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -941,7 +941,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -952,7 +952,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -983,7 +983,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -1001,7 +1001,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -1012,7 +1012,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -1043,7 +1043,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>text</strong></p>
-<p><code>gsx 0.2 is out<br>
+<p><code>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -1061,7 +1061,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 <p><code>[<br>
 &nbsp;&nbsp;{<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;reference&quot;: &quot;media:banner&quot;,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.2: one source, native projections&quot;,<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&quot;alt&quot;: &quot;gsx 0.3: one source, native projections&quot;,<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&quot;spoiler&quot;: false<br>
 &nbsp;&nbsp;},<br>
 &nbsp;&nbsp;{<br>
@@ -1072,7 +1072,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<div>gsx 0.2 is out<br>
+<div>gsx 0.3 is out<br>
 <br>
 Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -1103,7 +1103,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>title</strong></p>
-<p><code>gsx 0.2 is out</code></p>
+<p><code>gsx 0.3 is out</code></p>
 <p><strong>description</strong></p>
 <p><code>Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -1132,7 +1132,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><strong>gsx 0.2 is out</strong></p>
+<p><strong>gsx 0.3 is out</strong></p>
 <div>Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
 Read the changelog (<a href="https://example.com/changelog">https://example.com/changelog</a>) or run pnpm add @meritt/gsx-wasm.<br>
@@ -1162,7 +1162,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</div>
 <tbody><tr>
 <td width="50%" valign="top">
 <p><strong>title</strong></p>
-<p><code>gsx 0.2 is out</code></p>
+<p><code>gsx 0.3 is out</code></p>
 <p><strong>text</strong></p>
 <p><code>Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
@@ -1191,7 +1191,7 @@ Release stream 11 November, 18:00 TRT. Thanks @meritt! #release #rust</code></p>
 ]</code></p>
 </td>
 <td width="50%" valign="top">
-<p><strong>gsx 0.2 is out</strong></p>
+<p><strong>gsx 0.3 is out</strong></p>
 <div>Native projections for 19 targets, from Telegram to TikTok. Write once, publish everywhere.<br>
 <br>
 Read the changelog (https://example.com/changelog) or run pnpm add @meritt/gsx-wasm.<br>

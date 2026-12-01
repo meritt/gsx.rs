@@ -4,8 +4,8 @@ import Foundation
 import PackageDescription
 
 let release = (
-    url: "https://github.com/meritt/gsx.rs/releases/download/v0.3.3/gsx-v0.3.3-xcframework.zip",
-    checksum: "5a2d769aa5d12fe701a64d9e16715a4abf70cc797c16d4999ecb72d77480e490"
+    url: "https://github.com/meritt/gsx.rs/releases/download/v0.3.4/gsx-v0.3.4-xcframework.zip",
+    checksum: "dccb3f28ab822f69221fffca5f9225e096e5db34dccb340ead18ab267af8d721"
 )
 
 let local = "packages/swift/GSXFFI.xcframework"
