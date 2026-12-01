@@ -37,12 +37,6 @@ bench_binary() {
     | if length == 1 then .[0] else error("missing \($bench) benchmark binary") end'
 }
 
-sha256_of() {
-  local digest
-  digest=$(sha256sum "$1") || return
-  printf '%s\n' "${digest%% *}"
-}
-
 package_upload_name() {
   if [[ $# != 1 || ! -f "$1" ]]; then
     echo 'Expected one package archive' >&2

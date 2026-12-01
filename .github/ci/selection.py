@@ -48,7 +48,7 @@ def verdict(needs):
         sys.exit(f"select: {selection['result']}")
     checks = set(json.loads(selection["outputs"]["jobs"]))
     if os.environ["GITHUB_REF"] == "refs/heads/main":
-        checks.update(CONSUMERS | {"assemble"})
+        checks = ALL - {"instructions"} | {"rebuild", "assemble"}
     if not checks <= needs.keys():
         sys.exit(f"Verdict is missing selected jobs: {', '.join(sorted(checks - needs.keys()))}")
     failures = []

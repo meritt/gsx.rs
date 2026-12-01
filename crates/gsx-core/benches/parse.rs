@@ -3,8 +3,6 @@
 #[allow(dead_code)]
 #[path = "../tests/support/bench.rs"]
 mod bench;
-#[path = "parse/operations.rs"]
-mod operations;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
@@ -66,17 +64,14 @@ static COUNTING: AtomicBool = AtomicBool::new(false);
 static CURRENT: AtomicIsize = AtomicIsize::new(0);
 static PEAK: AtomicIsize = AtomicIsize::new(0);
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-static REALLOC_OVERLAP: AtomicBool = AtomicBool::new(true);
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-fn allocated(old: usize, size: usize) {
+fn grow(size: usize) {
     if COUNTING.load(Relaxed) {
-        let growth = size as isize - old as isize;
-        let now = CURRENT.fetch_add(growth, Relaxed) + growth;
-        let overlap = if REALLOC_OVERLAP.load(Relaxed) { old } else { 0 };
-        PEAK.fetch_max(now + overlap as isize, Relaxed);
+        let now = CURRENT.fetch_add(size as isize, Relaxed) + size as isize;
+        PEAK.fetch_max(now, Relaxed);
         ALLOCATIONS.fetch_add(1, Relaxed);
     }
 }
@@ -93,7 +88,7 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract for `layout`.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
-            allocated(0, layout.size());
+            grow(layout.size());
         }
         pointer
     }
@@ -102,7 +97,7 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller upholds `GlobalAlloc::alloc_zeroed`'s contract for `layout`.
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
-            allocated(0, layout.size());
+            grow(layout.size());
         }
         pointer
     }
@@ -117,7 +112,8 @@ unsafe impl GlobalAlloc for Counting {
         // SAFETY: the caller upholds `GlobalAlloc::realloc`'s contract for `pointer`, `layout` and `size`.
         let moved = unsafe { System.realloc(pointer, layout, size) };
         if !moved.is_null() {
-            allocated(layout.size(), size);
+            grow(size);
+            shrink(layout.size());
         }
         moved
     }
@@ -130,25 +126,17 @@ fn outcome(markdown: &str) -> &'static str {
     }
 }
 
-fn count_heap(operation: impl FnOnce()) -> (usize, usize, isize) {
-    let base = CURRENT.load(Relaxed);
-    PEAK.store(base, Relaxed);
-    ALLOCATIONS.store(0, Relaxed);
-    COUNTING.store(true, Relaxed);
-    operation();
-    COUNTING.store(false, Relaxed);
-    ((PEAK.load(Relaxed) - base) as usize, ALLOCATIONS.load(Relaxed), CURRENT.load(Relaxed) - base)
-}
-
 fn heap(markdowns: &[&str]) -> Value {
-    let (peak, allocations, _) = count_heap(|| parse_batch(markdowns));
-    json!({ "deltaKiB": round(peak as f64 / 1024.0), "allocations": allocations })
-}
-
-fn parse_batch(markdowns: &[&str]) {
+    PEAK.store(CURRENT.load(Relaxed), Relaxed);
+    ALLOCATIONS.store(0, Relaxed);
+    let base = CURRENT.load(Relaxed);
+    COUNTING.store(true, Relaxed);
     for markdown in markdowns {
         drop(black_box(parse(black_box(markdown), &[])));
     }
+    COUNTING.store(false, Relaxed);
+    let peak = PEAK.load(Relaxed) - base;
+    json!({ "deltaKiB": round(peak as f64 / 1024.0), "allocations": ALLOCATIONS.load(Relaxed) })
 }
 
 fn fastest(markdown: &str) -> f64 {
@@ -281,22 +269,6 @@ fn report(out: &str, bench: &Bench, typical: &[String], projected: &[Projected])
 }
 
 fn main() {
-    let args: Vec<_> = env::args().skip(1).collect();
-    if args == ["--profile-retention"] {
-        println!("{}", operations::retention());
-        return;
-    }
-    if args == ["--profile-binding-cold"] {
-        operations::binding_cold();
-        return;
-    }
-    if let [mode, source, out, ..] = args.as_slice()
-        && mode == "--profile-operations"
-    {
-        assert!(args.len() == 3 || args[3..] == ["--bench"], "expected a source revision and output path");
-        operations::report(source, out);
-        return;
-    }
     let bench = Bench::load();
     let typical = typical();
     let mut criterion = Criterion::default()

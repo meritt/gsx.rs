@@ -16,143 +16,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  identity:
-    name: Identity
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      definition: ${{ steps.checkout.outputs.commit }}
-      version: ${{ steps.identity.outputs.version }}
-      tag: ${{ steps.identity.outputs.tag }}
-      resume: ${{ steps.identity.outputs.resume }}
-      signature_id: ${{ steps.identity.outputs.signature_id }}
-    steps:
-      - name: Checkout
-        id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: meritt/gsx.rs
-          ref: refs/heads/main
-          persist-credentials: false
-
-      - name: Source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: meritt/gsx.rs
-          ref: ${{ github.sha }}
-          path: release-source
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /Cargo.toml
-            /Cargo.lock
-            /fuzz/Cargo.lock
-            /packages/npm/package.json
-            /packages/python/pyproject.toml
-
-      - name: Identity
-        id: identity
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEFINITION: ${{ steps.checkout.outputs.commit }}
-        run: python3 .github/ci/promotion.py authorize release-source
-
-  gates:
-    name: Gates
-    needs: identity
-    if: ${{ needs.identity.outputs.resume == 'false' }}
-    uses: meritt/gsx.rs/.github/workflows/ci.yml@main # zizmor: ignore[unpinned-uses]
-    permissions:
-      actions: read
-      contents: read
-      id-token: write
-      attestations: write
-    with:
-      version: ${{ needs.identity.outputs.version }}
-      tag: ${{ needs.identity.outputs.tag }}
-
   publish:
     name: Publish
-    needs: [identity, gates]
-    if: >-
-      ${{ !cancelled() && needs.identity.result == 'success'
-          && (needs.gates.result == 'success'
-              || (needs.identity.outputs.resume == 'true' && needs.gates.result == 'skipped')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: read
+      attestations: read
       contents: write
-    outputs:
-      release_id: ${{ steps.publish.outputs.release_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: meritt/gsx.rs
-          ref: ${{ needs.identity.outputs.definition }}
           persist-credentials: false
 
       - name: Publish
-        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.identity.outputs.version }}
-          TAG_IDENTITY: ${{ needs.identity.outputs.tag }}
-          SIGNATURE_ID: ${{ needs.gates.outputs.signature_id || needs.identity.outputs.signature_id }}
-        run: python3 .github/ci/promotion.py publish "$RUNNER_TEMP"
-
-  immutability:
-    name: Immutability
-    needs: [identity, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 3
-    permissions:
-      attestations: read
-      contents: read
-    outputs:
-      npm_asset: ${{ steps.verify.outputs.npm_asset }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: meritt/gsx.rs
-          ref: ${{ needs.identity.outputs.definition }}
-          persist-credentials: false
-
-      - name: Verify
-        id: verify
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.identity.outputs.version }}
-          TAG_IDENTITY: ${{ needs.identity.outputs.tag }}
-          RELEASE_ID: ${{ needs.publish.outputs.release_id }}
-        run: python3 .github/ci/promotion.py readback "$RUNNER_TEMP"
+        run: bash .github/ci/release.sh publish "$RUNNER_TEMP/release"
 
   ship:
     name: Ship
-    needs: [identity, immutability]
-    if: ${{ !cancelled() && needs.immutability.result == 'success' }}
+    needs: publish
     runs-on: ubuntu-26.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     permissions:
+      attestations: read
       contents: read
       packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: meritt/gsx.rs
-          ref: ${{ needs.identity.outputs.definition }}
           persist-credentials: false
 
       - name: Ship
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.identity.outputs.version }}
-          NPM_ASSET: ${{ needs.immutability.outputs.npm_asset }}
-        run: python3 .github/ci/promotion.py ship "$RUNNER_TEMP"
+        run: bash .github/ci/release.sh ship "$RUNNER_TEMP/release"

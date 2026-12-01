@@ -225,11 +225,9 @@ def write_set(destination, manifest, files):
     return sha256(encoded)
 
 
-def authorized_manifest(directory, version, expected_digest):
+def release_set(directory, version):
     names = release_names(version)
-    require(digest(expected_digest), "expected the authorized manifest SHA-256")
     encoded = read_file(directory / MANIFEST)
-    require(sha256(encoded) == expected_digest, "manifest differs from authorized SHA-256")
     manifest = decode(encoded)
     require(manifest["format"] == FORMAT and manifest["name"] == PYPI and manifest["version"] == version,
             "unexpected release identity")
@@ -239,18 +237,22 @@ def authorized_manifest(directory, version, expected_digest):
         entry = roles[role]
         require(entry["name"] == name and positive(entry["size"]) and digest(entry["sha256"]),
                 f"{role}: invalid release member identity")
-    return encoded, roles
+    return manifest, encoded, roles
 
 
-def verify_release(directory, version, expected_digest):
-    encoded, roles = authorized_manifest(directory, version, expected_digest)
+def verify_release(directory, version, source):
+    manifest, _, roles = release_set(directory, version)
+    require(manifest["source"] == source, f"release set was built from {manifest['source']}, expected {source}")
     verify_members(directory, roles.values())
-    return decode(encoded)
+    swift = roles["swift"]
+    package = Path("Package.swift").read_text(encoding="utf-8")
+    require(f"/download/v{version}/{swift['name']}\"" in package and f"checksum: \"{swift['sha256']}\"" in package,
+            "Package.swift does not pin the release set's Swift ZIP")
 
 
 def verify_members(directory, entries):
     exact_directory(directory, [MANIFEST, SUMS, *(entry["name"] for entry in entries)])
-    require(read_file(directory / SUMS) == checksums(entries), "checksum list differs from authorized manifest")
+    require(read_file(directory / SUMS) == checksums(entries), "checksum list differs from the manifest")
     return {entry["name"]: read_member(directory, entry) for entry in entries}
 
 
@@ -258,12 +260,15 @@ def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     prepare = commands.add_parser("prepare-assembly")
-    prepare.add_argument("--source-directory", type=Path, default=Path("."))
     prepare.add_argument("manifest", type=Path)
     build = commands.add_parser("assemble")
     build.add_argument("manifest", type=Path)
     build.add_argument("downloads", type=Path)
     build.add_argument("destination", type=Path)
+    verification = commands.add_parser("verify")
+    verification.add_argument("directory", type=Path)
+    verification.add_argument("version")
+    verification.add_argument("source")
     distribution = commands.add_parser("dist")
     distribution.add_argument("version")
     distribution.add_argument("products", type=Path)
@@ -276,12 +281,8 @@ def main():
 
             identity = {"source": os.environ["GITHUB_SHA"], "repository_id": int(os.environ["GITHUB_REPOSITORY_ID"]),
                         "run_id": int(os.environ["GITHUB_RUN_ID"]), "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])}
-            require(checkout_head(args.source_directory) == identity["source"], "assembly checkout differs from event source")
-            manifest = tomllib.loads(read_file(args.source_directory / "Cargo.toml").decode("utf-8"))
-            version = manifest["workspace"]["package"]["version"]
-            if os.environ.get("GITHUB_REF_TYPE") == "tag":
-                require(version == os.environ["VERSION"] and os.environ["GITHUB_REF"] == f"refs/tags/v{version}",
-                        "assembly version differs from the authorized tag")
+            require(checkout_head(".") == identity["source"], "assembly checkout differs from event source")
+            version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
             needs = decode(os.environ["NEEDS"])
             repo, run_id = os.environ["GITHUB_REPOSITORY"], identity["run_id"]
             pages = decode(subprocess.check_output(
@@ -296,6 +297,8 @@ def main():
             print(",".join(str(entry["artifact_id"]) for entry in expected["files"]))
         elif args.action == "assemble":
             print(assemble(decode(read_file(args.manifest)), args.downloads, args.destination))
+        elif args.action == "verify":
+            verify_release(args.directory, args.version, args.source)
         else:
             dist(args.version, args.products, args.wheels, args.destination)
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as error:

@@ -6,22 +6,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, edited]
-  workflow_call:
-    inputs:
-      version:
-        type: string
-        required: true
-      tag:
-        type: string
-        required: true
-    outputs:
-      signature_id:
-        value: ${{ jobs.sign.outputs.signature_id }}
 
 permissions: {}
-
-env:
-  PERFORMANCE_BASELINE: fb534d76ac3d76de5837013c7848e21170b0db06
 
 defaults:
   run:
@@ -30,7 +16,6 @@ defaults:
 concurrency:
   group: >-
     ${{ (github.event.action == 'edited' && !github.event.changes.base.ref.from && format('ci-metadata-{0}', github.run_id))
-        || (github.ref_type == 'tag' && format('ci-candidate-{0}-{1}', github.ref, github.sha))
         || (github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number))
         || format('ci-main-{0}', github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -38,7 +23,7 @@ concurrency:
 jobs:
   select:
     name: Select
-    if: ${{ github.ref_type != 'tag' && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
+    if: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from }}
     runs-on: ubuntu-26.04
     timeout-minutes: 1
     permissions:
@@ -207,19 +192,10 @@ jobs:
 
       - name: Package
         id: package
-        env:
-          CANDIDATE: ${{ github.ref_type == 'tag' }}
         run: |
           cargo xtask package swift "$RUNNER_TEMP/package" --replay
-          if [[ "$CANDIDATE" == true ]]; then
-            cargo xtask pin --check "$RUNNER_TEMP/package"
-          fi
           source .github/ci/tools.sh
           package_upload_name "$RUNNER_TEMP/package/"*
-
-      - name: Benchmark
-        if: ${{ contains(needs.select.outputs.jobs, '"build"') }}
-        run: bash .github/ci/measure.sh binding-smoke swift "$RUNNER_TEMP/package/"*.zip
 
       - name: Upload
         id: upload
@@ -332,7 +308,7 @@ jobs:
   instructions:
     name: Instructions
     needs: select
-    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"instructions"')) }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(needs.select.outputs.jobs, '"instructions"') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -348,7 +324,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ (github.ref_type == 'tag' && env.PERFORMANCE_BASELINE) || github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || env.PERFORMANCE_BASELINE }}
+          ref: ${{ github.event.pull_request.base.sha }}
           path: baseline
       - name: Rust
         run: |
@@ -363,7 +339,7 @@ jobs:
   fuzz:
     name: Fuzz
     needs: select
-    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"fuzz"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"fuzz"')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 7
     permissions:
@@ -417,7 +393,7 @@ jobs:
   miri:
     name: Miri
     needs: select
-    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"miri"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"miri"')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 6
     permissions:
@@ -450,13 +426,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Baseline
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ env.PERFORMANCE_BASELINE }}
-          path: baseline
       - name: Rust
         run: |
           source .github/ci/tools.sh
@@ -496,20 +465,6 @@ jobs:
           cargo xtask package npm "$RUNNER_TEMP/package" --replay
           source .github/ci/tools.sh
           package_upload_name "$RUNNER_TEMP/package/"*
-
-      - name: Measure
-        if: ${{ github.ref_type == 'tag' }}
-        id: measure
-        run: bash .github/ci/measure.sh wasm "$RUNNER_TEMP/package/"*.tgz
-
-      - name: Upload
-        if: ${{ !cancelled() && steps.measure.outcome != 'skipped' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wasm-measurements-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/measurements/
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Upload
         id: upload
@@ -558,23 +513,12 @@ jobs:
         env:
           GSX_PYTHON: ${{ steps.python.outputs.python-path }}
           GSX_REPLAY_PYTHON: python3
-          CANDIDATE: ${{ github.ref_type == 'tag' }}
         run: |
-          if [[ "$CANDIDATE" == true ]]; then
-            cargo xtask package python "$RUNNER_TEMP/package"
-            environment=$(cargo xtask macos-wheel-environment | jq -ce .)
-            printf 'environment=%s\n' "$environment" >> "$GITHUB_OUTPUT"
-          else
-            cargo xtask package python "$RUNNER_TEMP/package" --replay
-          fi
+          cargo xtask package python "$RUNNER_TEMP/package" --replay
+          environment=$(cargo xtask macos-wheel-environment | jq -ce .)
+          printf 'environment=%s\n' "$environment" >> "$GITHUB_OUTPUT"
           source .github/ci/tools.sh
           package_upload_name "$RUNNER_TEMP/package/"*
-
-      - name: Benchmark
-        if: ${{ contains(needs.select.outputs.jobs, '"python"') }}
-        env:
-          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
-        run: bash .github/ci/measure.sh binding-smoke python "$RUNNER_TEMP/package/"*.whl
 
       - name: Upload
         id: upload
@@ -590,7 +534,7 @@ jobs:
 
   rebuild:
     name: Rebuild
-    if: ${{ github.ref_type == 'tag' }}
+    if: ${{ github.event_name == 'push' }}
     runs-on: xcode-27
     timeout-minutes: 8
     permissions:
@@ -633,7 +577,7 @@ jobs:
   native:
     name: Native
     needs: select
-    if: ${{ !cancelled() && (github.ref_type == 'tag' || contains(needs.select.outputs.jobs, '"native"')) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || contains(needs.select.outputs.jobs, '"native"')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 7
     permissions:
@@ -643,82 +587,37 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Baseline
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ env.PERFORMANCE_BASELINE }}
-          path: baseline
       - name: Rust
         run: |
           source .github/ci/tools.sh
           setup_rust --component rust-src
 
       - name: Scaling
-        if: ${{ github.ref_type != 'tag' }}
         run: cargo test-scaling
 
-      - name: Measure
-        if: ${{ github.ref_type == 'tag' }}
-        id: measure
-        run: bash .github/ci/measure.sh native
-
-      - name: Upload
-        if: ${{ !cancelled() && steps.measure.outcome != 'skipped' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-measurements-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/measurements/
-          if-no-files-found: error
-          retention-days: 7
-
-  bindings:
-    name: Bindings
-    needs: [build, python, rebuild]
+  assemble:
+    name: Assemble
+    needs: [test, build, wheel, npm, python, rebuild]
     if: >-
-      ${{ !cancelled() && github.ref_type == 'tag' && needs.build.result == 'success'
-          && needs.python.result == 'success' && needs.rebuild.result == 'success' }}
-    runs-on: xcode-27
-    timeout-minutes: 15
+      ${{ !cancelled() && github.event_name == 'push' && needs.test.result == 'success'
+          && needs.build.result == 'success' && needs.wheel.result == 'success'
+          && needs.npm.result == 'success' && needs.python.result == 'success'
+          && needs.rebuild.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
     permissions:
+      actions: read
       contents: read
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Baseline
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ env.PERFORMANCE_BASELINE }}
-          path: baseline
-      - name: Rust
-        run: |
-          source .github/ci/tools.sh
-          setup_rust --component rust-src --target aarch64-apple-darwin,x86_64-apple-darwin
-      - name: Node
-        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
-        with:
-          working-directory: packages/npm
-          node-version-file: ../../.nvmrc
-          install: false
-      - name: Python
-        id: python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.10'
-          update-environment: false
-      - name: Download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }},${{ needs.python.outputs.artifact_id }}
-          path: ${{ runner.temp }}/packages
-          merge-multiple: true
-          skip-decompress: true
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /xtask/release.py
+            /xtask/wheel-platforms.txt
 
       - name: Compare
         env:
@@ -728,96 +627,23 @@ jobs:
           REBUILD_ENVIRONMENT: ${{ needs.rebuild.outputs.environment }}
         run: |
           if [[ -z "$WHEEL_ENVIRONMENT" || "$WHEEL_ENVIRONMENT" != "$REBUILD_ENVIRONMENT" ]]; then
-            printf 'Python environment %s\nRebuild environment %s\n' "$WHEEL_ENVIRONMENT" "$REBUILD_ENVIRONMENT"
-            echo '::error::macOS wheel build environments differ. Re-run all jobs in this Release run to rebuild both wheels.'
+            printf 'Wheel environment %s\nRebuild environment %s\n' "$WHEEL_ENVIRONMENT" "$REBUILD_ENVIRONMENT"
+            echo '::error::macOS wheel build environments differ. Re-run all jobs.'
             exit 1
           fi
-          hash=$(sha256sum "$RUNNER_TEMP/packages/"*.whl)
-          if [[ "${hash%% *}" != "$WHEEL_SHA256" || "$WHEEL_SHA256" != "$REBUILD_SHA256" ]]; then
-            echo "::error::macOS wheel rebuild digest differs from the canonical artifact"
+          if [[ -z "$WHEEL_SHA256" || "$WHEEL_SHA256" != "$REBUILD_SHA256" ]]; then
+            echo '::error::macOS wheel rebuild digest differs from the canonical artifact'
             exit 1
           fi
-          printf 'Reproduced macOS wheel %s in %s\n' "$WHEEL_SHA256" "$WHEEL_ENVIRONMENT"
-
-      - name: Replay
-        env:
-          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
-          GSX_REPLAY_PYTHON: python3
-        run: cargo xtask verify-package python "$RUNNER_TEMP/packages/"*.whl
-
-      - name: Measure
-        id: measure
-        env:
-          GSX_PYTHON: ${{ steps.python.outputs.python-path }}
-        run: bash .github/ci/measure.sh macos "$RUNNER_TEMP/packages/"*.zip "$RUNNER_TEMP/packages/"*.whl
-
-      - name: Upload
-        if: ${{ !cancelled() && steps.measure.outcome != 'skipped' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: binding-measurements-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/measurements/
-          if-no-files-found: error
-          retention-days: 7
-
-  assemble:
-    name: Assemble
-    needs: [test, build, wheel, npm, python]
-    if: >-
-      ${{ !cancelled() && github.event_name == 'push' && needs.test.result == 'success'
-          && needs.build.result == 'success' && needs.wheel.result == 'success'
-          && needs.npm.result == 'success' && needs.python.result == 'success' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
-      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
-    steps:
-      - name: Scope
-        if: ${{ github.ref_type == 'tag' }}
-        id: scope
-        env:
-          JOB_CONTEXT: ${{ toJSON(job) }}
-        run: |
-          jq -er '
-            select(.workflow_ref == "meritt/gsx.rs/.github/workflows/ci.yml@refs/heads/main")
-            | .workflow_sha | select(test("^[0-9a-f]{40}$")) | "definition=\(.)"
-          ' <<< "$JOB_CONTEXT" | tee -a "$GITHUB_OUTPUT"
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.scope.outputs.definition || github.sha }}
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /Cargo.toml
-            /xtask/release.py
-            /xtask/wheel-platforms.txt
-
-      - name: Source
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: release-source
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: /Cargo.toml
+          printf 'Reproduced macOS wheel %s\n' "$WHEEL_SHA256"
 
       - name: Prepare
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
           NEEDS: ${{ toJSON(needs) }}
-          SOURCE_DIRECTORY: ${{ github.ref_type == 'tag' && 'release-source' || '.' }}
-          VERSION: ${{ inputs.version }}
         run: |
-          artifact_ids=$(python3 -I xtask/release.py prepare-assembly --source-directory "$SOURCE_DIRECTORY" \
-            "$RUNNER_TEMP/release-manifest.json")
+          artifact_ids=$(python3 -I xtask/release.py prepare-assembly "$RUNNER_TEMP/release-manifest.json")
           printf 'artifact_ids=%s\n' "$artifact_ids" >> "$GITHUB_OUTPUT"
 
       - name: Download
@@ -833,96 +659,19 @@ jobs:
           "$RUNNER_TEMP/downloads" "$RUNNER_TEMP/release"
 
       - name: Upload
-        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ github.ref_type == 'tag' && format('release-set-{0}', github.run_attempt) || 'release-set' }}
+          name: release-set
           path: ${{ runner.temp }}/release/
           if-no-files-found: error
-          overwrite: ${{ github.ref_type != 'tag' && github.run_attempt > 1 }}
-          retention-days: ${{ github.ref_type == 'tag' && 31 || 7 }}
-          compression-level: 0
-
-  sign:
-    name: Sign
-    needs: [assemble, miri, fuzz, instructions, native, bindings]
-    if: ${{ !cancelled() && github.ref_type == 'tag' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    permissions:
-      actions: read
-      contents: read
-      id-token: write
-      attestations: write
-    outputs:
-      signature_id: ${{ steps.upload.outputs.artifact-id }}
-    steps:
-      - name: Verdict
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -er '
-            [to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"]
-            | if length == 0 then "Required candidate checks passed" else error(join(", ")) end
-          ' <<< "$NEEDS"
-
-      - name: Scope
-        id: scope
-        env:
-          JOB_CONTEXT: ${{ toJSON(job) }}
-        run: |
-          jq -er '
-            select(.workflow_ref == "meritt/gsx.rs/.github/workflows/ci.yml@refs/heads/main")
-            | .workflow_sha | select(test("^[0-9a-f]{40}$")) | "definition=\(.)"
-          ' <<< "$JOB_CONTEXT" | tee -a "$GITHUB_OUTPUT"
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: meritt/gsx.rs
-          ref: ${{ steps.scope.outputs.definition }}
-          persist-credentials: false
-
-      - name: Prepare
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SET_ID: ${{ needs.assemble.outputs.artifact_id }}
-          SET_DIGEST: ${{ needs.assemble.outputs.artifact_digest }}
-          DEFINITION: ${{ steps.scope.outputs.definition }}
-          JOB_CONTEXT: ${{ toJSON(job) }}
-          VERSION: ${{ inputs.version }}
-          TAG_IDENTITY: ${{ inputs.tag }}
-        run: python3 .github/ci/promotion.py prepare-signature "$RUNNER_TEMP"
-
-      - name: Attest
-        id: attest
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/release/release-manifest.json
-          predicate-type: https://github.com/meritt/gsx.rs/attestations/release-set/v1
-          predicate-path: ${{ runner.temp }}/predicate.json
-          create-storage-record: false
-
-      - name: Bundle
-        env:
-          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
-        run: |
-          mkdir "$RUNNER_TEMP/signature"
-          cp "$BUNDLE_PATH" "$RUNNER_TEMP/signature/release-manifest.sigstore.json"
-
-      - name: Upload
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-signature
-          path: ${{ runner.temp }}/signature/
-          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
           retention-days: 31
+          compression-level: 0
 
   verdict:
     name: ${{ (github.event.action == 'edited' && !github.event.changes.base.ref.from) && 'Metadata' || 'Verdict' }}
-    needs: [select, test, build, wheel, npm, python, miri, instructions, fuzz, native, assemble]
-    if: ${{ always() && github.ref_type != 'tag' && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
+    needs: [select, test, build, wheel, npm, python, rebuild, miri, instructions, fuzz, native, assemble]
+    if: ${{ always() && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 1
     permissions:

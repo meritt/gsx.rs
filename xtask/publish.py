@@ -15,15 +15,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-from release import (CRATE, CRATES_IO, MANIFEST, NPM, PYPI, authorized_manifest, read_member, release_names, require,
-                     sha256, verify_members)
+from release import (CRATE, CRATES_IO, MANIFEST, NPM, PYPI, read_member, release_names, release_set, require, sha256,
+                     verify_members)
 
 CHANNELS = ("crate", "npm", "pypi")
 GITHUB_NPM = "npm.pkg.github.com"
 
 
-def release_files(directory, version, channel, manifest_sha256, *, preflight):
-    manifest, roles = authorized_manifest(directory, version, manifest_sha256)
+def release_files(directory, version, channel, *, preflight):
+    _, manifest, roles = release_set(directory, version)
     entries = [entry for role, entry in roles.items() if role == channel
                or (channel == "pypi" and role.startswith("wheel-"))]
     if preflight:
@@ -198,37 +198,46 @@ def ship_github(directory, version, name, data, token):
     raise ValueError(f"{name} is not visible in GitHub Packages. Rerun the failed shipment job.") from error
 
 
+def preflight(channel, directory, version, snapshot):
+    require(not snapshot.is_symlink() and snapshot.is_dir()
+            and snapshot.stat().st_mode & 0o077 == 0 and not any(snapshot.iterdir()),
+            "preflight requires an empty private snapshot directory")
+    manifest, files = release_files(directory, version, channel, preflight=True)
+    missing = readback(channel, version, files)
+    if missing:
+        (snapshot / MANIFEST).write_bytes(manifest)
+        for name, data in files.items():
+            (snapshot / name).write_bytes(data)
+        if channel == "crate":
+            (snapshot / "crate-request").write_bytes(crate_body(files[missing[0]], version))
+        print("\n".join(missing))
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("preflight", "readback"))
-    parser.add_argument("channel", choices=CHANNELS)
-    parser.add_argument("release_dir", type=Path)
-    parser.add_argument("version")
-    parser.add_argument("manifest_sha256")
-    parser.add_argument("--snapshot", type=Path)
+    actions = parser.add_subparsers(dest="action", required=True)
+    for action in ("preflight", "readback", "ship"):
+        command = actions.add_parser(action)
+        if action != "ship":
+            command.add_argument("channel", choices=CHANNELS)
+        command.add_argument("release_dir", type=Path)
+        command.add_argument("version")
+        if action == "preflight":
+            command.add_argument("--snapshot", type=Path, required=True)
     args = parser.parse_args()
     try:
-        snapshot = args.snapshot
         if args.action == "preflight":
-            require(snapshot is not None and not snapshot.is_symlink() and snapshot.is_dir()
-                    and snapshot.stat().st_mode & 0o077 == 0 and not any(snapshot.iterdir()),
-                    "preflight requires an empty private snapshot directory")
-        else:
-            require(snapshot is None, "--snapshot is only used during preflight")
-        manifest, files = release_files(
-            args.release_dir, args.version, args.channel, args.manifest_sha256, preflight=args.action == "preflight",
-        )
-        missing = readback(args.channel, args.version, files)
-        if args.action == "readback":
+            preflight(args.channel, args.release_dir, args.version, args.snapshot)
+        elif args.action == "readback":
+            _, files = release_files(args.release_dir, args.version, args.channel, preflight=False)
+            missing = readback(args.channel, args.version, files)
             require(not missing, f"missing from registry: {', '.join(missing)}")
-        elif missing:
-            (snapshot / MANIFEST).write_bytes(manifest)
-            for name, data in files.items():
-                (snapshot / name).write_bytes(data)
-            if args.channel == "crate":
-                (snapshot / "crate-request").write_bytes(crate_body(files[missing[0]], args.version))
-            print("\n".join(missing))
-    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.CalledProcessError) as error:
+        else:
+            _, files = release_files(args.release_dir, args.version, "npm", preflight=False)
+            (name, data), = files.items()
+            with TemporaryDirectory() as directory:
+                ship_github(Path(directory), args.version, name, data, os.environ["GH_TOKEN"])
+    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
 

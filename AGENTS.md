@@ -55,7 +55,7 @@ cargo +nightly-2026-11-10 miri test -p gsx-ffi --lib --locked
 
 [CI](.github/workflows/ci.yml) checks the PR merge tree or the integrated main commit. Retargeting a PR to main checks the new merge tree. Metadata-only edits have a separate concurrency group and skip the check jobs. `Verdict` requires the workspace, policy and selected package checks to succeed. An unavailable comparison base or an unknown change selects all consumers. C ABI changes select Miri. A failed or unexpectedly skipped selected job fails Verdict. Changes to Python package metadata select Python and npm because the npm inventory reads the shared license expression. The Cargo cache holds registry downloads scoped to the runner, targets, toolchain and lockfiles. Dependency policy fetches one advisory snapshot for both audits.
 
-Core changes and uncertain comparisons select `Native` for `cargo test-scaling` on PRs and main. When a change selects the Swift or Python consumer, its package job also exercises that benchmark driver against the built archive with short inputs. Candidates run the full checks, including comparative profiles and scaling, without change selection. Verify the 600-second CI budget with successful cold- and warm-cache PR, main and candidate runs, including dispatch, queues and the later of workflow completion and the last required check.
+Core changes and uncertain comparisons select `Native` for `cargo test-scaling` on PRs. Every main push runs all checks except `Instructions`, without change selection, and assembles the `release-set` that a tag publishes. Keep PR and main CI within 600 seconds, including dispatch and queues.
 
 ## Corpus
 
@@ -96,7 +96,7 @@ cargo +nightly-2026-11-10 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -
 cargo +nightly-2026-11-10 fuzz run project fuzz/corpus/project fuzz/seeds/project -- -dict=fuzz/gsx.dict -max_total_time=60
 ```
 
-Benchmarks write JSON and Markdown under `testdata/bench/baseline/`, identified by commit and runtime. Candidate CI compares instruction counts with the frozen baseline using Valgrind and a `gungraun-runner` matching `Cargo.lock`. Growth above 1% appears as a warning in the job summary. Tool errors fail the job. Candidate fuzz jobs run each target for 60 seconds with `fuzz/Cargo.lock` locked. New inputs go to the ignored `fuzz/corpus/`. The tracked seeds in `fuzz/seeds/` and the dictionary `fuzz/gsx.dict` start the fuzzers on `::time` formats, math, media figures and groups, thread facts, long paragraphs, blank line runs and nested containers. Each project seed is a fact header in the `arbitrary` layout of the target's `Input` followed by a parse seed. Run `node fuzz/seeds.mjs` after changing `fuzz/seeds/parse/` or `Input`.
+Benchmarks write JSON and Markdown under `testdata/bench/baseline/`, identified by commit and runtime. PR CI compares instruction counts with the base commit using Valgrind and a `gungraun-runner` matching `Cargo.lock`. Growth above 1% appears as a warning in the job summary. Tool errors fail the job. CI fuzz jobs run each target for 60 seconds with `fuzz/Cargo.lock` locked. New inputs go to the ignored `fuzz/corpus/`. The tracked seeds in `fuzz/seeds/` and the dictionary `fuzz/gsx.dict` start the fuzzers on `::time` formats, math, media figures and groups, thread facts, long paragraphs, blank line runs and nested containers. Each project seed is a fact header in the `arbitrary` layout of the target's `Input` followed by a parse seed. Run `node fuzz/seeds.mjs` after changing `fuzz/seeds/parse/` or `Input`.
 
 ## Build
 
@@ -116,62 +116,56 @@ Setting `GSX_REPLAY_PYTHON` to a second interpreter runs installed wheel replay 
 
 npm replay uses an installed Google Chrome (`GSX_CHROME` overrides its executable) and serves only the smoke page and the installed ESM and Wasm on a temporary `127.0.0.1` port.
 
-Replay refreshes `target/staging/replay/<binding>/` for each selected binding. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. By default it uses `dist/v<version>/` when the ZIP is present, then `target/staging/replay/swift/`. A candidate Swift job passes its verified ZIP to `pin --check`.
+Replay refreshes `target/staging/replay/<binding>/` for each selected binding. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. By default it uses `dist/v<version>/` when the ZIP is present, then `target/staging/replay/swift/`.
 
-`cargo xtask dist [<directory>] [--wheels <directory>]` packages and replays the native distribution and writes its archives, manifest and checksums to an empty directory. It defaults to `dist/v<version>`. Supply the four checked Linux wheels with `--wheels` to include them. Ordinary main CI assembles all eight checked producer archives as the preliminary `release-set`.
+`cargo xtask dist [<directory>] [--wheels <directory>]` packages and replays the native distribution and writes its archives, manifest and checksums to an empty directory. It defaults to `dist/v<version>`. Supply the four checked Linux wheels with `--wheels` to include them. Main CI assembles all eight checked producer archives as the `release-set`.
 
 Reproducible archives use fixed entry order, times and modes. Builds remap the workspace, Cargo home and Rust sources to `/gsx`, `/cargo` and `/rustc/<commit>` so the XCFramework checksum is independent of checkout paths. The Wasm profile uses `opt-level = "s"` for workspace code and `"z"` for dependencies. Binaryen runs `-Os --one-caller-inline-max-function-size=120` to convergence and orders Wasm functions by name before stripping names to improve gzip compression. `wasm-opt` runs with `--low-memory-unused`, which assumes no load or store reaches the first KiB of linear memory. The stack occupies the first MiB below the data, and the depth limits keep it far above that range.
 
-### Candidate handoff
+### Release set
 
-[Release](.github/workflows/release.yml) runs [CI](.github/workflows/ci.yml) from the protected main definition for the annotated tag's source. Each successful package job uploads the archive it checked as a single immutable Actions artifact. On a retry, `upload-artifact` uses its `name` input to delete an existing artifact, then uses the file basename for the unarchived upload. Assembly downloads the eight artifacts by ID in the same run, matches their names and SHA-256 values to the producers, and rejects missing, duplicate or unexpected members. Each of the four native Linux wheel jobs supplies one platform.
-
-The macOS wheel comparison requires an independent build from a clean path with the same identified image and toolchain. Bindings compares the builds before installing the canonical wheel for replay and profiling. Candidate measurements compare the two revisions on the same runner with separate compiler outputs. Review timing warnings before accepting the candidate.
-
-Assembly uploads the closed set and its manifest. The protected Sign job verifies that artifact and its eight files, then attests the manifest. The attestation binds the source, build and signer invocations, and recorded tag. The tag run retains the set and signature for 31 days.
-
-The Assemble and Sign scope checks require `job.workflow_ref` to identify `meritt/gsx.rs/.github/workflows/ci.yml@refs/heads/main` and `job.workflow_sha` to supply its checkout commit. Missing or invalid fields fail the scope check. For release acceptance, retain both `definition` values from the actual run and match them to the certificate's `buildSignerDigest`. Match `buildConfigDigest` to the reviewed tag commit. GitHub documents both fields. The run supplies evidence for their actual values and certificate claims. [GitHub job context](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context)
+Each package job on main uploads the archive it checked as a single immutable Actions artifact. `Assemble` downloads the eight artifacts by ID in the same run, matches their names and SHA-256 values to the producers, and rejects missing, duplicate or unexpected members. It requires the macOS wheel to match an independent build from a clean path with the same identified image and toolchain. If the build environments differ, choose **Re-run all jobs**. GitHub retains the set for 31 days.
 
 ## Release
 
 1. Align the workspace, npm and Python manifests and both Cargo lockfiles. Update the fuzz lockfile with `cargo update -p gsx-core --manifest-path fuzz/Cargo.toml`.
-2. Download the `release-set` artifact from a successful main CI run, use its Swift ZIP to update the pin, and merge the pin to `main`.
-3. On the reviewed main commit, push the annotated tag. The [Release workflow](.github/workflows/release.yml) builds and signs the eight archives in this run, delivers them in an immutable GitHub release, and then ships the verified npm tarball to GitHub Packages.
+2. Review performance with `cargo xtask bench` and `cargo xtask bench --wasm`.
+3. Pin the Swift ZIP built by `cargo xtask replay swift` with `cargo xtask pin`, and merge to `main`.
+4. After main CI succeeds, push the annotated tag on that commit. The [Release workflow](.github/workflows/release.yml) publishes the commit's `release-set` without rebuilding it, then ships the npm tarball to GitHub Packages.
 
-Replace `RUN_ID` with the successful main CI run used for the Swift pin.
+Replace `RUN_ID` with the successful main CI run. A failed check means the pin needs a new commit on `main`.
 
 ```bash
 pin_dir=$(mktemp -d)
 gh run download RUN_ID --repo meritt/gsx.rs --name release-set --dir "$pin_dir"
-cargo xtask pin "$pin_dir"
+cargo xtask pin --check "$pin_dir"
 ```
-
-After merging the pin, record the annotated tag object and its peeled commit before pushing.
 
 ```bash
 git tag -a vX.Y.Z -m "vX.Y.Z"
-git rev-parse refs/tags/vX.Y.Z 'refs/tags/vX.Y.Z^{commit}'
 git push origin vX.Y.Z
 ```
 
-Ensure tag protection prevents ref updates and deletion before pushing. Match the local object and commit to the `Identity` log, the signed set's recorded tag and the final release attestation. A push payload containing the tag object binds that object directly. With a payload containing only the peeled commit, the workflow's evidence for the object begins at the first live `Identity` observation. Keep the push `after` value and tag protection settings with the release evidence.
+`Publish` requires an annotated tag on a main commit whose CI succeeded. It checks the set's source, version, members, checksums and Swift pin, uploads the set to a draft, compares GitHub's asset digests with the files, publishes the release and verifies its GitHub attestation. `Ship` downloads the immutable release, verifies it again and ships the npm tarball.
 
-Use **Re-run failed jobs** after a transient failure. GitHub retains the outputs of successful jobs in the same run. If `Bindings / Compare` reports different macOS build environments, choose **Re-run all jobs** on the same Release run while the signed set is still pending. This starts fresh macOS wheel builds in `Gates / Wheel` and `Gates / Rebuild`, then reruns their dependent checks, assembly and signing. Check the new attempt's `Bindings / Compare` line for the common environment and matching wheel digest.
-
-If `Sign / Upload` fails after `release-signature` appears in the run's artifacts, choose **Re-run all jobs** on that run. `Identity` finds the existing signature ID, and publication verifies the signature and original set before changing the draft. A full rerun with an immutable release resumes its readback. On a Publish retry, the original signed set supplies the bytes for missing draft assets. Publish checks the draft and recorded tag, reads back the complete set and finalizes that release ID. If GitHub is still preparing its release attestation, rerun Immutability once it is available. Ship retries GitHub Packages from the verified immutable asset. A conflicting file, changed tag or unavailable original set stops publication.
+Use **Re-run failed jobs** after a failure. `Publish` replaces files in an unfinished draft and leaves a published release unchanged. `Ship` accepts an existing identical package. The `Protect release tags` ruleset prevents other users from moving or deleting `v*` tags. Before publication an administrator can cancel the run, delete the draft and the tag, and tag a corrected commit. Publication fixes the tag permanently.
 
 ### Owner-run registry shipments
 
-After Immutability succeeds, use Bash, Python 3.10 or newer and a current GitHub CLI from the reviewed main checkout. Set `version` to the release version. The read-only command verifies the immutable release and tag, the GitHub release attestation, the signed manifest and the actual asset bytes. It obtains the manifest digest from the verified attestation and writes the flat package set under `release/`, with the signature alongside it.
+After `Publish` succeeds, use Bash, Python 3.10 or newer and a current GitHub CLI from the main checkout. Set `version` to the release version. The commands verify the immutable release and every downloaded file against its GitHub attestation.
 
 ```bash
 version=X.Y.Z
-release_root=$(mktemp -d)
-manifest_sha256=$(python3 .github/ci/promotion.py verify-public "$version" "$release_root") &&
-  release_dir="$release_root/release"
+release_dir=$(mktemp -d)
+gh release verify "v$version" --repo meritt/gsx.rs &&
+  gh release download "v$version" --repo meritt/gsx.rs --dir "$release_dir" \
+    --pattern 'gsx-*' --pattern SHA256SUMS --pattern release-manifest.json &&
+  for file in "$release_dir"/*; do
+    gh release verify-asset "v$version" "$file" --repo meritt/gsx.rs || break
+  done
 ```
 
-Proceed once verification succeeds. Use the existing credentials for each registry and retain the verified directory and digest. Preflight compares existing registry metadata and bytes, then prepares a private snapshot for any missing files. After an upload attempt, readback determines the result. If the registry takes time to expose an accepted upload, repeat `python3 xtask/publish.py readback CHANNEL "$release_dir" "$version" "$manifest_sha256"` with `npm`, `pypi` or `crate`. If a transient failure leaves files missing, rerun only that channel with the same verified directory and digest. Resolve conflicts before retrying.
+Proceed once every file is verified. Use the existing credentials for each registry and retain the verified directory. Preflight compares existing registry metadata and bytes, then prepares a private snapshot for any missing files. After an upload attempt, readback determines the result. If the registry takes time to expose an accepted upload, repeat `python3 xtask/publish.py readback CHANNEL "$release_dir" "$version"` with `npm`, `pypi` or `crate`. If a transient failure leaves files missing, rerun only that channel with the same verified directory. Resolve conflicts before retrying.
 
 #### npmjs
 
@@ -182,12 +176,12 @@ Publish the selected `@meritt/gsx-wasm` tarball with npm. Readback compares the 
   snapshot=$(mktemp -d) || exit
   trap 'rm -rf -- "$snapshot"' EXIT
   pending=$(python3 xtask/publish.py preflight npm "$release_dir" "$version" \
-    "$manifest_sha256" --snapshot "$snapshot") || exit
+    --snapshot "$snapshot") || exit
   if [ -n "$pending" ]; then
     command -v npm >/dev/null || exit
     npm publish "$snapshot/$pending" --access public --ignore-scripts --fetch-retries=0 \
       --registry=https://registry.npmjs.org --@meritt:registry=https://registry.npmjs.org || :
-    python3 xtask/publish.py readback npm "$snapshot" "$version" "$manifest_sha256"
+    python3 xtask/publish.py readback npm "$snapshot" "$version"
   fi
 )
 ```
@@ -201,7 +195,7 @@ Publish only the missing `gsx` wheels, even when the version already exists. Rea
   snapshot=$(mktemp -d) || exit
   trap 'rm -rf -- "$snapshot"' EXIT
   pending=$(python3 xtask/publish.py preflight pypi "$release_dir" "$version" \
-    "$manifest_sha256" --snapshot "$snapshot") || exit
+    --snapshot "$snapshot") || exit
   if [ -n "$pending" ]; then
     command -v uv >/dev/null || exit
     wheels=()
@@ -210,7 +204,7 @@ Publish only the missing `gsx` wheels, even when the version already exists. Rea
     done <<< "$pending"
     uv publish --no-config --publish-url https://upload.pypi.org/legacy/ \
       --check-url https://pypi.org/simple/ "${wheels[@]}" || :
-    python3 xtask/publish.py readback pypi "$snapshot" "$version" "$manifest_sha256"
+    python3 xtask/publish.py readback pypi "$snapshot" "$version"
   fi
 )
 ```
@@ -224,7 +218,7 @@ Build produces and verifies `gsx-core` with `cargo package -p gsx-core --locked`
   snapshot=$(mktemp -d) || exit
   trap 'rm -rf -- "$snapshot"' EXIT
   pending=$(python3 xtask/publish.py preflight crate "$release_dir" "$version" \
-    "$manifest_sha256" --snapshot "$snapshot") || exit
+    --snapshot "$snapshot") || exit
   if [ -n "$pending" ]; then
     command -v curl >/dev/null || exit
     set +x
@@ -236,7 +230,7 @@ Build produces and verifies `gsx-core` with `cargo package -p gsx-core --locked`
         --header @- --header 'Content-Type: application/octet-stream' \
         --header 'Accept: application/json' --data-binary "@$snapshot/crate-request" \
         https://crates.io/api/v1/crates/new || :
-    python3 xtask/publish.py readback crate "$snapshot" "$version" "$manifest_sha256"
+    python3 xtask/publish.py readback crate "$snapshot" "$version"
   fi
 )
 ```
