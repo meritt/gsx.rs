@@ -60,7 +60,7 @@ The media ID members expose the core's [media ID and group rules](conformance.md
 
 | Package | Runtime and artifact |
 | --- | --- |
-| `gsx-core` | Rust 1.100.0+; source crate |
+| `gsx-core` | Rust 1.100.1+; source crate |
 | `@meritt/gsx-wasm` | Browser or Node.js 26.13+; ESM and `gsx.wasm` |
 | `GSX` | Swift tools 6.2, macOS 27+; universal arm64/x86_64 static XCFramework |
 | `gsx` | Python 3.10+ with `ctypes`; macOS 11+ universal2, manylinux_2_28 or musllinux_1_2 on x86_64/aarch64 |

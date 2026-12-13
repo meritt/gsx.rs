@@ -6,7 +6,7 @@ exclude = ["spike"]
 [workspace.package]
 version = "0.3.5"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 license = "MIT"
 authors = ["Alexey Simonenko <alexey@simonenko.dev>"]
 repository = "https://github.com/meritt/gsx.rs"
@@ -68,4 +68,7 @@ opt-level = "z"
 opt-level = 1
 
 [profile.dev.package.xtask]
+opt-level = 1
+
+[profile.test.package.boon]
 opt-level = 1

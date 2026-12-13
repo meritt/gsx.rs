@@ -155,8 +155,8 @@ jobs:
           bin="$RUNNER_TEMP/bin"
           mkdir "$bin"
           bash .github/ci/fetch.sh \
-            https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz \
-            2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489 "$RUNNER_TEMP/binaryen.tar.gz"
+            https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz \
+            1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd "$RUNNER_TEMP/binaryen.tar.gz"
           tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
           bindgen=$(cargo pkgid --locked -p wasm-bindgen)
           archive="wasm-bindgen-${bindgen##*@}-x86_64-unknown-linux-musl"
@@ -164,7 +164,7 @@ jobs:
             "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${bindgen##*@}/$archive.tar.gz" \
             9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f "$RUNNER_TEMP/bindgen.tar.gz"
           tar -xzf "$RUNNER_TEMP/bindgen.tar.gz" -C "$bin" --strip-components 1 "$archive/wasm-bindgen"
-          printf '%s\n' "$bin" "$RUNNER_TEMP/binaryen-version_133/bin" >> "$GITHUB_PATH"
+          printf '%s\n' "$bin" "$RUNNER_TEMP/binaryen-version_134.a/bin" >> "$GITHUB_PATH"
 
       - name: Package
         run: cargo xtask package npm "$RUNNER_TEMP/package" --replay

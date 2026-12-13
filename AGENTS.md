@@ -27,7 +27,7 @@ Repository workflow for `gsx/1`. [Architecture](docs/architecture.md) defines mo
 
 ## Setup
 
-Use rustup and the versions in [`rust-toolchain.toml`](rust-toolchain.toml), [`.nvmrc`](.nvmrc) and the npm manifest's [`devEngines`](packages/npm/package.json). Ensure Homebrew Rust does not shadow rustup. macOS package builds require Xcode; Wasm builds require Binaryen 133 (`wasm-opt`).
+Use rustup and the versions in [`rust-toolchain.toml`](rust-toolchain.toml), [`.nvmrc`](.nvmrc) and the npm manifest's [`devEngines`](packages/npm/package.json). Ensure Homebrew Rust does not shadow rustup. macOS package builds require Xcode; Wasm builds require Binaryen 134 (`wasm-opt`).
 
 ```bash
 bindgen_version="$(cargo pkgid --locked -p wasm-bindgen | cut -d@ -f2)"
@@ -83,11 +83,12 @@ Regenerate expected results after a behavior change, review `git diff -- testdat
 ```bash
 cargo xtask replay
 cargo xtask replay npm
+cargo xtask replay node
 cargo xtask replay swift
 cargo xtask replay python
 ```
 
-Replay builds and installs packages as consumers, then compares raw parse, serialize and projection JSON with Rust byte for byte. Projection inputs run against every target with empty facts and a populated fact set covering placement, media, limits and threads. Replay also includes each target corpus call with its effective facts. A missing or null facts field inherits the header, and an explicit object replaces it. The installed TypeScript and Python consumers compare their `When` members with the wire schema. Generated size cases at and just over the `documentUnits` limit, including surrogate pairs and lone surrogates at the boundary, plus a lone surrogate well inside it, run parse, serialize and an `x-plain` projection, with empty facts and with a refused item ID. Generated limit cases set each limit fact, and all of them together, to 0, 1 and 4294967295 on every target with truncation, threads and story placement, so 32-bit Wasm arithmetic is compared with 64-bit Rust. Generated ceiling cases set each fact ceiling, at and one past its value, on every target and compare each binding's refusal message with Rust's. Media ID samples compare each binding's predicate answers and rule constants with Rust, and each consumer checks the media ID pattern against the predicate with its own regular expression engine. The full replay and Swift replay require macOS; npm and Python can run individually on Linux. `GSX_PYTHON` selects Python. npm replay enforces the 376000-byte `gzip -9` budget declared in [`xtask`](xtask/src/main.rs).
+Replay builds and installs packages as consumers, then compares raw parse, serialize and projection JSON with Rust byte for byte. Projection inputs run against every target with empty facts and a populated fact set covering placement, media, limits and threads. Replay also includes each target corpus call with its effective facts. A missing or null facts field inherits the header, and an explicit object replaces it. The installed TypeScript and Python consumers compare their `When` members with the wire schema. Generated size cases at and just over the `documentUnits` limit, including surrogate pairs and lone surrogates at the boundary, plus a lone surrogate well inside it, run parse, serialize and an `x-plain` projection, with empty facts and with a refused item ID. Generated limit cases set each limit fact, and all of them together, to 0, 1 and 4294967295 on every target with truncation, threads and story placement, so 32-bit Wasm arithmetic is compared with 64-bit Rust. Generated ceiling cases set each fact ceiling, at and one past its value, on every target and compare each binding's refusal message with Rust's. Media ID samples compare each binding's predicate answers and rule constants with Rust, and each consumer checks the media ID pattern against the predicate with its own regular expression engine. The full replay and Swift replay require macOS; npm and Python can run individually on Linux. `replay node` is `replay npm` without the browser check; with cached dependencies and `CARGO_NET_OFFLINE=true` it runs offline. A mismatch prints the case, target, result categories and first differing byte, not the payload. `GSX_PYTHON` selects Python. npm replay enforces the 376000-byte `gzip -9` budget declared in [`xtask`](xtask/src/main.rs).
 
 ```bash
 cargo xtask bench
