@@ -1012,6 +1012,25 @@ fn entities(projection: &Projection) -> Vec<(Style, u32, u32, Option<&str>)> {
 }
 
 #[test]
+fn bluesky_only_retained_tags_suppress_mentions() {
+    let mention = (Style::Mention, 5, 10, Some("a.bc"));
+    let url = Some("https://example.com/");
+    for (markdown, expected) in [
+        ("#tag(@a.bc)", vec![(Style::Tag, 0, 10, Some("tag(@a.bc"))]),
+        ("[#tag](https://example.com)(@a.bc)", vec![(Style::Link, 0, 4, url), mention]),
+        ("`#tag`(@a.bc)", vec![mention]),
+        ("#tag([@a.bc](https://example.com))", vec![(Style::Link, 5, 10, url)]),
+    ] {
+        let projection = run(BLUESKY, markdown, &Facts::default());
+        assert_eq!(text(&projection, FieldName::Text), "#tag(@a.bc)", "{markdown}");
+        assert_eq!(entities(&projection), expected, "{markdown}");
+    }
+    let projection = run(BLUESKY, "Я #тег(@a.bc)! @d.ef", &Facts::default());
+    assert_eq!(text(&projection, FieldName::Text), "Я #тег(@a.bc)! @d.ef");
+    assert_eq!(entities(&projection), [(Style::Tag, 3, 16, Some("тег(@a.bc")), (Style::Mention, 19, 24, Some("d.ef"))]);
+}
+
+#[test]
 fn bluesky_facets_use_byte_offsets_and_skip_literals() {
     let markdown = "Привет [сайт](https://example.com) #тег `#code` \\#escaped www.example.org";
     let projection = run("bluesky-entities", markdown, &Facts::default());

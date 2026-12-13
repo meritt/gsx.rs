@@ -47,31 +47,18 @@ fn pieces(
     }
 }
 
-fn merged(spans: &[Span<usize>]) -> Vec<Span<usize>> {
-    let mut sorted = spans.to_vec();
-    crate::order::sort_by_key(&mut sorted, |span| span.start as u64);
-    let mut out: Vec<Span<usize>> = vec![];
-    for span in sorted {
-        match out.last_mut() {
-            Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
-            _ => out.push(span),
-        }
-    }
-    out
-}
-
 fn detected(written: &Written, out: &mut Vec<Styled>) {
     let mut masked = written.text.clone();
     if let Some(suffix) = &written.suffix {
         masked.replace_range(suffix.clone(), &" ".repeat(suffix.len()));
     }
-    let eligible = merged(&written.eligible);
-    for autolink in bluesky::autolinks(&masked) {
-        let range = autolink.range().clone();
+    let eligible = super::merge_spans(written.eligible.clone(), true);
+    let allowed = |range: &Span<usize>| {
         let at = eligible.partition_point(|span| span.end < range.end);
-        if eligible.get(at).is_none_or(|span| span.start > range.start) {
-            continue;
-        }
+        eligible.get(at).is_some_and(|span| span.start <= range.start)
+    };
+    for autolink in bluesky::autolinks_where(&masked, allowed) {
+        let range = autolink.range().clone();
         let (style, value) = match autolink {
             Autolink::Link { uri, .. } => (Style::Link, uri),
             Autolink::Tag { tag, .. } => (Style::Tag, tag),

@@ -38,8 +38,8 @@ fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
     text.len() >= prefix.len() && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
 }
 
-fn line_start(text: &str, at: usize) -> bool {
-    text[..at].chars().next_back().is_none_or(|char| matches!(char, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+fn preceded(text: &str, at: usize, opens: impl Fn(char) -> bool) -> bool {
+    text[..at].chars().next_back().is_none_or(opens)
 }
 
 fn link_at(text: &str, at: usize) -> Option<usize> {
@@ -52,34 +52,23 @@ fn link_at(text: &str, at: usize) -> Option<usize> {
 fn links(text: &str) -> Vec<Autolink> {
     let mut found = vec![];
     let mut at = 0;
-    while at <= text.len() {
-        let next = text[at..].chars().next();
-        let matched = if line_start(text, at)
-            && let Some(end) = link_at(text, at)
-        {
-            Some((at, end))
-        } else if let Some(char) = next.filter(|&char| space(char) || char == '(')
-            && let Some(end) = link_at(text, at + char.len_utf8())
-        {
-            Some((at + char.len_utf8(), end))
-        } else {
-            None
-        };
-        if let Some((start, end)) = matched {
-            let mut value = &text[start..end];
-            let open = value.contains('(');
-            while value.ends_with(['.', ',', ';', ':', '!', '?']) || (value.ends_with(')') && !open) {
-                value = &value[..value.len() - 1];
-            }
-            let raw =
-                if starts_with_ignore_case(value, "www.") { format!("https://{value}") } else { value.to_owned() };
-            if let Some(uri) = accepted(&raw) {
-                found.push(Autolink::Link { range: start..start + value.len(), uri });
-            }
-            at = end;
+    while let Some(next) = text.as_bytes()[at..].iter().position(|&byte| matches!(byte | 0x20, b'h' | b'w')) {
+        let start = at + next;
+        at = start + 1;
+        if !preceded(text, start, |char| space(char) || char == '(') {
             continue;
         }
-        at += next.map_or(1, char::len_utf8);
+        let Some(end) = link_at(text, start) else { continue };
+        let mut value = &text[start..end];
+        let open = value.contains('(');
+        while value.ends_with(['.', ',', ';', ':', '!', '?']) || (value.ends_with(')') && !open) {
+            value = &value[..value.len() - 1];
+        }
+        let raw = if starts_with_ignore_case(value, "www.") { format!("https://{value}") } else { value.to_owned() };
+        if let Some(uri) = accepted(&raw) {
+            found.push(Autolink::Link { range: start..start + value.len(), uri });
+        }
+        at = end;
     }
     found
 }
@@ -97,19 +86,13 @@ fn tag_char(char: char) -> bool {
 fn tags(text: &str, links: &[Autolink]) -> Vec<Autolink> {
     let mut found = vec![];
     let mut at = 0;
-    while let Some(next) = text[at..].chars().next() {
-        let hash = if at == 0 && matches!(next, '#' | '＃') {
-            Some(at)
-        } else if space(next) && text[at + next.len_utf8()..].starts_with(['#', '＃']) {
-            Some(at + next.len_utf8())
-        } else {
-            None
-        };
-        let Some(hash) = hash else {
-            at += next.len_utf8();
-            continue;
-        };
+    while let Some(next) = text[at..].find(['#', '＃']) {
+        let hash = at + next;
         let body = hash + if text[hash..].starts_with('#') { 1 } else { '＃'.len_utf8() };
+        if !preceded(text, hash, space) {
+            at = body;
+            continue;
+        }
         let run = text[body..].find(|char| !tag_char(char)).map_or(text.len(), |end| body + end);
         let group = &text[body..run];
         let valid =
@@ -172,10 +155,25 @@ fn mentions(text: &str, links: &[Autolink]) -> Vec<Autolink> {
 }
 
 pub fn autolinks(text: &str) -> Vec<Autolink> {
+    autolinks_where(text, |_| true).collect()
+}
+
+pub(crate) fn autolinks_where(text: &str, eligible: impl Fn(&Range<usize>) -> bool) -> impl Iterator<Item = Autolink> {
     let links = links(text);
     let tags = tags(text, &links);
     let mentions = mentions(text, &links);
     let mut all: Vec<Autolink> = links.into_iter().chain(tags).chain(mentions).collect();
     crate::order::sort_by_key(&mut all, |item| item.range().start as u64);
-    all
+    let mut tag_end = 0;
+    all.into_iter().filter(move |item| {
+        if !eligible(item.range()) {
+            return false;
+        }
+        match item {
+            Autolink::Tag { range, .. } => tag_end = range.end,
+            Autolink::Mention { range, .. } => return range.end > tag_end,
+            Autolink::Link { .. } => {}
+        }
+        true
+    })
 }

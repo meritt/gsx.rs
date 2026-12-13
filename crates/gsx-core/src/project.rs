@@ -1121,6 +1121,18 @@ pub fn shortened(text: &str, fits: impl Fn(&str) -> bool) -> String {
     kept
 }
 
+fn merge_spans(mut spans: Vec<Span<usize>>, join_adjacent: bool) -> Vec<Span<usize>> {
+    crate::order::sort_by_key(&mut spans, |span| span.start as u64);
+    spans.dedup_by(|next, previous| {
+        if next.start > previous.end || (!join_adjacent && next.start == previous.end) {
+            return false;
+        }
+        previous.end = previous.end.max(next.end);
+        true
+    });
+    spans
+}
+
 fn utf16_ranges(text: &str, spans: &[Span<usize>]) -> Vec<Range> {
     let mut ranges = Vec::with_capacity(spans.len());
     let (mut byte, mut unit) = (0, 0u32);
