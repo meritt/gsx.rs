@@ -15,7 +15,7 @@ Upgrade to the latest stable release line to receive fixes. We do not backport f
 SwiftPM dependency:
 
 ```swift
-.package(url: "https://github.com/meritt/gsx.rs", exact: "0.3.5")
+.package(url: "https://github.com/meritt/gsx.rs", exact: "0.4.0")
 ```
 
 Package platforms and loading: [bindings](docs/decisions/bindings.md#packages).
