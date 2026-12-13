@@ -247,10 +247,10 @@ impl<'s> Splitter<'s> {
                 .unwrap_or(usize::MAX);
             Limits { bounds, cap }
         });
-        let positions = facts.items.map(|items| (items, super::media::positions(items)));
+        let positions = facts.items.map(|items| (items, super::media::Positions::new(items)));
         let available = |id: &str| match &positions {
             None => Some(None),
-            Some((items, positions)) => positions.get(id).map(|&index| super::media::kind(items[index].format)),
+            Some((items, positions)) => positions.get(id).map(|index| super::media::kind(items[index].format)),
         };
         let carried = body
             .iter()

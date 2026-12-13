@@ -352,6 +352,7 @@ export type When =
   | 'cut'
   | 'inline'
   | 'missing'
+  | 'duplicate'
   | 'count'
   | 'spoiler'
   | 'truncated'

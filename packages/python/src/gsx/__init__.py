@@ -235,6 +235,7 @@ When = Literal[
     "cut",
     "inline",
     "missing",
+    "duplicate",
     "count",
     "spoiler",
     "truncated",
@@ -630,7 +631,7 @@ class Projection:
     blocks: Optional[Tuple[Block, ...]] = None
     """Present for targets of the blocks/1 form only."""
     items: Optional[Tuple[Attachment, ...]] = None
-    """Media attached to the message with its fitted alt: every media fact item outside the blocks/1 form, items no block can show on Slack blocks; absent when empty."""
+    """Attachments retained for this post, with fitted alt and spoiler state, in order of first selection per media ID. Slack blocks include only attachments no block can show. None when empty."""
     parts: Optional[Tuple["Part", ...]] = None
     """With overflow "thread", when the body did not fit: every post of the thread in order; the top level repeats the first."""
 

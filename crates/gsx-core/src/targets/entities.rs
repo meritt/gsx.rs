@@ -3,8 +3,8 @@ use super::limits::{
 };
 use super::plain::BODY;
 use super::{
-    ALT_REFUSED, ATTACHED, DATE_BOUNDS, DEFAULT, LINK, Rules, SPOILER_WIDENED, TELEGRAM_TIME_FORMATS, THREADED_TEXT,
-    rule,
+    ALT_OMITTED, ALT_REFUSED, ALT_TRUNCATED, DATE_BOUNDS, DEFAULT, LINK, MEDIA_DUPLICATE, MEDIA_MISSING, Rules,
+    SPOILER_WIDENED, TELEGRAM_TIME_FORMATS, THREADED_TEXT, rule,
 };
 use crate::forms::plain::RENDERER;
 use crate::measure::Placement;
@@ -85,8 +85,10 @@ const THREADS_LINK: [Condition; 3] = [
     Condition { when: When::Overflow, class: Blocked, reason: "link_limit_exceeded" },
 ];
 
-const THREADS_MEDIA: Rule =
-    Rule { conditions: &[ATTACHED[0], ATTACHED[1], ATTACHED[2], SPOILER_WIDENED, ALT_REFUSED], ..DEFAULT.media };
+const THREADS_MEDIA: Rule = Rule {
+    conditions: &[ALT_TRUNCATED, ALT_OMITTED, MEDIA_MISSING, SPOILER_WIDENED, ALT_REFUSED, MEDIA_DUPLICATE],
+    ..DEFAULT.media
+};
 
 pub static THREADS: Target = Target {
     spoilers: Spoilers::Post,

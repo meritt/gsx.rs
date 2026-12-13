@@ -1,10 +1,20 @@
-use gsx_core::document::{Limit, Media};
-use gsx_core::project::{FACT_MAX_ITEMS, FACT_MAX_UNITS, Facts, Format, MediaFact, MediaKind, Overflow};
+use gsx_core::document::{self, Limit, Media};
+use gsx_core::project::{
+    FACT_MAX_ITEMS, FACT_MAX_UNITS, Facts, Format, MediaFact, MediaKind, Overflow, project_checked,
+};
 use gsx_core::targets::{TARGETS, target};
 use gsx_core::wire::{invalid_text, parse, project, refused, serialize, targets};
+use serde_json::{Value, json};
+
+fn refusal(facts: &Facts) -> Option<String> {
+    let document = document::parse("Look\n\n::media{id=\"a\"}\n\nend", &[Media { id: "a", cover: None }]).unwrap();
+    let error = project_checked(&document, target("x-plain").unwrap(), facts).err();
+    assert_eq!(error, refused(facts));
+    error
+}
 
 fn refused_items(items: &[MediaFact]) -> Option<String> {
-    refused(&Facts { items: Some(items), ..Facts::default() })
+    refusal(&Facts { items: Some(items), ..Facts::default() })
 }
 
 #[test]
@@ -29,22 +39,34 @@ fn refuses_facts_over_their_ceilings() {
     let over = format!("a{at}");
     let wide = "€".repeat(FACT_MAX_UNITS);
     let item = |alt| MediaFact { id: "a", format: Format::Image, alt, spoiler: false, inline: false };
-    assert_eq!(refused(&Facts::default()), None);
+    assert_eq!(refusal(&Facts::default()), None);
     for text in [&at, &wide] {
         let facts = Facts { title: Some(text), target_url: Some(text), spoiler_text: Some(text), ..Facts::default() };
-        assert_eq!(refused(&facts), None);
+        assert_eq!(refusal(&facts), None);
         assert_eq!(refused_items(&[item(None), item(Some(text))]), None);
     }
     let units = |name: &str| Some(format!("{name} is over 65536 UTF-16 units"));
-    assert_eq!(refused(&Facts { title: Some(&over), ..Facts::default() }), units("title"));
-    assert_eq!(refused(&Facts { target_url: Some(&over), ..Facts::default() }), units("targetUrl"));
-    assert_eq!(refused(&Facts { spoiler_text: Some(&over), ..Facts::default() }), units("spoilerText"));
+    assert_eq!(refusal(&Facts { title: Some(&over), ..Facts::default() }), units("title"));
+    assert_eq!(refusal(&Facts { target_url: Some(&over), ..Facts::default() }), units("targetUrl"));
+    assert_eq!(refusal(&Facts { spoiler_text: Some(&over), ..Facts::default() }), units("spoilerText"));
+    let all = Facts { title: Some(&over), target_url: Some(&over), spoiler_text: Some(&over), ..Facts::default() };
+    assert_eq!(refusal(&all), units("title"));
+    assert_eq!(refusal(&Facts { title: None, ..all }), units("targetUrl"));
     assert_eq!(refused_items(&[item(None), item(Some(&over))]), units("item 1 alt"));
-    let items = vec![item(None); FACT_MAX_ITEMS + 1];
+    let bad_id = MediaFact { id: "-b", ..item(None) };
+    let submitted = [item(None), item(Some(&over)), bad_id];
+    let facts = Facts { items: Some(&submitted), ..all };
+    assert_eq!(refusal(&facts), units("item 1 alt"));
+    let invalid = MediaFact { alt: Some(&over), ..bad_id };
+    assert_eq!(refusal(&Facts { items: Some(&[invalid]), ..all }).as_deref(), Some("item 0 id is not a media ID"));
+    assert_eq!(refused_items(&[item(None), item(None), bad_id]).as_deref(), Some("item 2 id is not a media ID"));
+    let mut items = vec![item(None); FACT_MAX_ITEMS + 1];
     assert_eq!(refused_items(&items[1..]), None);
     assert_eq!(refused_items(&items).as_deref(), Some("items has 1025 entries, over 1024"));
+    items[0] = invalid;
+    assert_eq!(refusal(&Facts { items: Some(&items), ..all }).as_deref(), Some("items has 1025 entries, over 1024"));
     let first = Facts { title: Some(&over), items: Some(&[item(Some(&over))]), ..Facts::default() };
-    assert_eq!(refused(&first), units("item 0 alt"));
+    assert_eq!(refusal(&first), units("item 0 alt"));
 }
 
 #[test]
@@ -184,70 +206,127 @@ fn projects_parse_errors_as_errors() {
 
 #[test]
 fn lists_targets_with_their_manifests() {
-    let json = targets();
-    for target in TARGETS {
-        assert!(json.contains(&format!(r#"{{"name":"{}","form":"{}","#, target.name, target.form.version())), "{json}");
-        assert!(json.contains(&format!(r#""digest":"{}""#, target.digest())), "{json}");
+    let catalog: Value = serde_json::from_str(&targets()).unwrap();
+    let entries = catalog["targets"].as_array().unwrap();
+    assert_eq!(entries.len(), TARGETS.len());
+    for (entry, target) in entries.iter().zip(TARGETS) {
+        assert_eq!(entry["name"], target.name);
+        assert_eq!(entry["form"], target.form.version(), "{}", target.name);
+        assert_eq!(entry["digest"], target.digest(), "{}", target.name);
+        assert_eq!(entry["manifest"], target.manifest(), "{}", target.name);
     }
-    assert!(json.contains(r#""name":"bluesky-entities","form":"entities/1","offsets":"utf8""#), "{json}");
-    assert!(json.contains(r#""name":"x-plain","form":"plain/1","offsets":null"#), "{json}");
 }
 
 #[test]
 fn lists_target_capabilities_from_the_rule_table() {
-    let json = targets();
-    let expected = [
-        concat!(
-            r#""threads":true,"facts":["media","mediaCount","placement","overflow","items"],"#,
-            r#""fields":[{"name":"text","required":false,"media":"any"}],"#,
-            r#""limits":[{"field":"text","unit":"code-points","maximum":4096,"fact":null,"placements":["post"],"#,
-            r#""media":"without","rendering":"visible"},"#,
-            r#"{"field":"text","unit":"code-points","maximum":1024,"fact":null,"placements":["post","reel"],"#,
-            r#""media":"with","rendering":"visible"},"#,
-            r#"{"field":"text","unit":"code-points","maximum":2048,"fact":null,"placements":["story"],"#,
-            r#""media":"any","rendering":"visible"}],"#,
-            r#""features":[{"feature":"heading","class":"textual_fallback","reason":"heading_as_bold","conditions":[]},"#,
-        ),
-        concat!(
-            r#"{"feature":"text","class":"approximated","reason":"text_truncated","conditions":["#,
-            r#"{"when":"empty","class":"blocked","reason":"text_empty"},"#,
-            r#"{"when":"overflow","class":"blocked","reason":"text_too_long"},"#,
-            r#"{"when":"blank_lines","class":"approximated","reason":"blank_lines_collapsed"},"#,
-            r#"{"when":"thread","class":"approximated","reason":"text_threaded"}]}],"#,
-            r#""media":{"formats":["image","gif","video","audio"],"alt":[],"#,
-            r#""spoiler":{"mode":"carried","formats":["image","gif","video"]},"inline":false,"groups":[]}},"#,
-            r#"{"name":"telegram-html-rich""#,
-        ),
-        concat!(
-            r#""groups":[{"layout":"collage","formats":["image","video"],"minimum":2,"maximum":50},"#,
-            r#"{"layout":"slideshow","formats":["image"],"minimum":2,"maximum":50}]}}"#,
-        ),
-        concat!(
-            r#""limits":[{"field":"text","unit":"mastodon-weighted","maximum":500,"fact":"maxCharacters","#,
-            r#""placements":null,"media":"any","rendering":"payload"},"#,
-            r#"{"field":"alt","unit":"code-points","maximum":null,"fact":"descriptionLimit","placements":null,"#,
-            r#""media":"any","rendering":"payload"}]"#,
-        ),
-        r#"{"field":"text","unit":"code-points","maximum":null,"fact":null,"placements":null,"media":"any","rendering":"payload"}"#,
-        r#""spoiler":{"mode":"widened","formats":["image","gif","video","audio"]}"#,
-        concat!(
-            r#""media":{"formats":["image","gif","video"],"alt":["image","gif","video"],"#,
-            r#""spoiler":{"mode":"carried","formats":["image","gif","video","audio"]},"inline":true,"#,
-            r#""groups":[{"layout":"collage","formats":["image","gif","video"],"minimum":2,"maximum":10}]}"#,
-        ),
-        concat!(
-            r#""media":{"formats":["image","gif"],"alt":["image","gif"],"spoiler":{"mode":"omitted","formats":[]},"#,
-            r#""inline":true,"groups":[{"layout":"slideshow","formats":["image","gif"],"minimum":2,"maximum":10}]}"#,
-        ),
-        r#""facts":["mediaCount","placement","captionLimit","entitiesAllowed","items"]"#,
-        r#""facts":["mediaCount","title","items"],"fields":[{"name":"title","required":true,"media":"any"}"#,
-        r#"{"name":"instagram-plain","form":"plain/1","#,
-        r#""facts":["mediaCount","placement","hashtagLimit","items"]"#,
-        r#""media":{"formats":["image","gif","video","audio"],"alt":["image"],"#,
-    ];
-    for expected in expected {
-        assert!(json.contains(expected), "{expected}\n{json}");
+    let catalog: Value = serde_json::from_str(&targets()).unwrap();
+    let entries = catalog["targets"].as_array().unwrap();
+    let find = |name: &str| entries.iter().find(|entry| entry["name"] == name).unwrap_or_else(|| panic!("{name}"));
+    let bluesky = find("bluesky-entities");
+    assert_eq!(bluesky["form"], "entities/1");
+    assert_eq!(bluesky["offsets"], "utf8");
+    let x = find("x-plain");
+    assert_eq!(x["form"], "plain/1");
+    assert_eq!(x.get("offsets"), Some(&Value::Null));
+
+    let telegram = find("telegram-html");
+    assert_eq!(telegram["threads"], true);
+    assert_eq!(telegram["facts"], json!(["media", "mediaCount", "placement", "overflow", "items"]));
+    assert_eq!(telegram["fields"], json!([{"name": "text", "required": false, "media": "any"}]));
+    assert_eq!(
+        telegram["limits"],
+        json!([
+            {"field": "text", "unit": "code-points", "maximum": 4096, "fact": null,
+             "placements": ["post"], "media": "without", "rendering": "visible"},
+            {"field": "text", "unit": "code-points", "maximum": 1024, "fact": null,
+             "placements": ["post", "reel"], "media": "with", "rendering": "visible"},
+            {"field": "text", "unit": "code-points", "maximum": 2048, "fact": null,
+             "placements": ["story"], "media": "any", "rendering": "visible"}
+        ])
+    );
+    let features = telegram["features"].as_array().unwrap();
+    assert!(features.contains(&json!({
+        "feature": "heading", "class": "textual_fallback", "reason": "heading_as_bold", "conditions": []
+    })));
+    assert!(features.contains(&json!({
+        "feature": "text", "class": "approximated", "reason": "text_truncated", "conditions": [
+            {"when": "empty", "class": "blocked", "reason": "text_empty"},
+            {"when": "overflow", "class": "blocked", "reason": "text_too_long"},
+            {"when": "blank_lines", "class": "approximated", "reason": "blank_lines_collapsed"},
+            {"when": "thread", "class": "approximated", "reason": "text_threaded"}
+        ]
+    })));
+    assert_eq!(
+        telegram["media"],
+        json!({
+            "formats": ["image", "gif", "video", "audio"], "alt": [],
+            "spoiler": {"mode": "carried", "formats": ["image", "gif", "video"]}, "inline": false, "groups": []
+        })
+    );
+    assert_eq!(
+        find("telegram-html-rich")["media"]["groups"],
+        json!([
+            {"layout": "collage", "formats": ["image", "video"], "minimum": 2, "maximum": 50},
+            {"layout": "slideshow", "formats": ["image"], "minimum": 2, "maximum": 50}
+        ])
+    );
+    assert_eq!(
+        find("telegram-entities")["facts"],
+        json!(["mediaCount", "placement", "captionLimit", "entitiesAllowed", "items"])
+    );
+
+    assert_eq!(
+        find("mastodon-plain")["limits"],
+        json!([
+            {"field": "text", "unit": "mastodon-weighted", "maximum": 500, "fact": "maxCharacters",
+             "placements": null, "media": "any", "rendering": "payload"},
+            {"field": "alt", "unit": "code-points", "maximum": null, "fact": "descriptionLimit",
+             "placements": null, "media": "any", "rendering": "payload"}
+        ])
+    );
+    for name in ["vk-plain", "slack-plain"] {
+        let limits = find(name)["limits"].as_array().unwrap();
+        assert!(
+            limits.contains(&json!({
+                "field": "text", "unit": "code-points", "maximum": null, "fact": null,
+                "placements": null, "media": "any", "rendering": "payload"
+            })),
+            "{name}"
+        );
     }
+    for name in ["mastodon-plain", "threads-entities"] {
+        assert_eq!(
+            find(name)["media"]["spoiler"],
+            json!({
+                "mode": "widened", "formats": ["image", "gif", "video", "audio"]
+            }),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        find("discord-blocks")["media"],
+        json!({
+            "formats": ["image", "gif", "video"], "alt": ["image", "gif", "video"],
+            "spoiler": {"mode": "carried", "formats": ["image", "gif", "video", "audio"]}, "inline": true,
+            "groups": [{"layout": "collage", "formats": ["image", "gif", "video"], "minimum": 2, "maximum": 10}]
+        })
+    );
+    assert_eq!(
+        find("slack-blocks")["media"],
+        json!({
+            "formats": ["image", "gif"], "alt": ["image", "gif"],
+            "spoiler": {"mode": "omitted", "formats": []}, "inline": true,
+            "groups": [{"layout": "slideshow", "formats": ["image", "gif"], "minimum": 2, "maximum": 10}]
+        })
+    );
+    let youtube = find("youtube-plain");
+    assert_eq!(youtube["facts"], json!(["mediaCount", "title", "items"]));
+    assert_eq!(youtube["fields"][0], json!({"name": "title", "required": true, "media": "any"}));
+    let instagram = find("instagram-plain");
+    assert_eq!(instagram["form"], "plain/1");
+    assert_eq!(instagram["facts"], json!(["mediaCount", "placement", "hashtagLimit", "items"]));
+    assert_eq!(instagram["media"]["formats"], json!(["image", "gif", "video", "audio"]));
+    assert_eq!(instagram["media"]["alt"], json!(["image"]));
 }
 
 #[test]

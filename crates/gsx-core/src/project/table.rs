@@ -33,6 +33,7 @@ pub enum When {
     Code,
     Post,
     BlankLines,
+    Duplicate,
 }
 
 impl When {
@@ -61,6 +62,7 @@ impl When {
             When::Code => "code",
             When::Post => "post",
             When::BlankLines => "blank_lines",
+            When::Duplicate => "duplicate",
         }
     }
 }

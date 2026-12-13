@@ -63,7 +63,7 @@
           "items": { "$ref": "#/$defs/block" }
         },
         "items": {
-          "description": "Media published as message attachments with their alt and spoiler state: every item outside the blocks/1 form, the items no block can show on blocks targets; omitted when empty.",
+          "description": "Attachments retained for this post, with fitted alt and spoiler state, in order of first selection per media ID. Slack blocks include only attachments no block can show. Omitted when empty.",
           "type": "array",
           "items": { "$ref": "#/$defs/attachment" }
         },
@@ -409,6 +409,7 @@
                         "cut",
                         "inline",
                         "missing",
+                        "duplicate",
                         "count",
                         "spoiler",
                         "truncated",

@@ -364,8 +364,8 @@ extension GSX {
                 case labelIsHref = "label_is_href"
                 case labelInvisible = "label_invisible"
                 case titleSource = "title_source"
-                case empty, overflow, capped, nested, info, blocks, depth, columns, group, cut, inline, missing, count
-                case spoiler, truncated, refused, thread, code, post
+                case empty, overflow, capped, nested, info, blocks, depth, columns, group, cut, inline, missing
+                case duplicate, count, spoiler, truncated, refused, thread, code, post
                 case blankLines = "blank_lines"
             }
 

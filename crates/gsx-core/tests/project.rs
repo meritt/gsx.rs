@@ -4,7 +4,7 @@ use gsx_core::document::{Code, Details, Document, Error, Limit, Media, Range, pa
 use gsx_core::project::links::bluesky::{Autolink, autolinks};
 use gsx_core::project::{
     Block, Boundary, Change, Class, Facts, Feature, FieldName, Format, MediaFact, MediaKind, Options, Overflow, Part,
-    Placement, Projection, Style, Target, Unit, project, project_with,
+    Placement, Projection, Slot, Style, Target, Unit, project, project_checked, project_with,
 };
 use gsx_core::serialize::serialize;
 use gsx_core::targets::{TARGETS, target};
@@ -834,6 +834,92 @@ fn attached_media_report_only_listed_items() {
         };
         assert_eq!(media(&listed), [(6, missing), (23, missing), (23, attached), (60, attached)], "{}", target.name);
         assert_eq!(media(&unlisted), [(6, attached), (23, attached), (60, attached)], "{}", target.name);
+    }
+}
+
+#[test]
+fn repeated_selections_report_one_omission_on_the_publishing_field() {
+    let p = MediaFact { id: "p", format: Format::Image, alt: Some("First"), spoiler: false, inline: true };
+    let q = MediaFact { id: "q", alt: Some("Q"), ..p };
+    let later = MediaFact { alt: Some("Ignored"), spoiler: true, ..p };
+    let document = parse("Title\n\nBody\n\n::media{id=\"p\"}", &[Media { id: "p", cover: None }]).unwrap();
+    for target in TARGETS {
+        let field = if target.name == "youtube-plain" { FieldName::Description } else { FieldName::Text };
+        let warning = Change {
+            feature: Feature::Media,
+            class: Class::Omitted,
+            reason: "media_duplicate_omitted",
+            field,
+            range: None,
+            slot: None,
+            truncated: None,
+        };
+        for (selected, unique) in [(&[p, later][..], &[p][..]), (&[p, p, q, later, q], &[p, q])] {
+            let facts = Facts { media: Some(MediaKind::Video), items: Some(unique), ..Facts::default() };
+            let control = project(&document, target, &facts);
+            let facts = Facts { items: Some(selected), ..facts };
+            let mut projection = project(&document, target, &facts);
+            assert_eq!(project_checked(&document, target, &facts).unwrap(), projection, "{}", target.name);
+            let index = projection
+                .changes
+                .iter()
+                .position(|c| *c == warning)
+                .unwrap_or_else(|| panic!("{} missing {warning:?} in {:?}", target.name, projection.changes));
+            projection.changes.remove(index);
+            assert_eq!(projection, control, "{}", target.name);
+        }
+    }
+}
+
+#[test]
+fn repeated_selections_keep_the_first_attachment_and_its_position() {
+    let p = MediaFact { id: "p", format: Format::Image, alt: Some("First"), spoiler: false, inline: true };
+    let q = MediaFact { id: "q", alt: Some("Q"), ..p };
+    let later = MediaFact { format: Format::Audio, alt: Some("Ignored"), spoiler: true, inline: false, ..p };
+    for items in [[p, q, later], [p, later, q], [p, p, q]] {
+        let facts = Facts { media: Some(MediaKind::Image), media_count: 2, items: Some(&items), ..Facts::default() };
+        for name in ["x-plain", "mastodon-plain", "threads-entities"] {
+            let projection = run(name, "", &facts);
+            let published: Vec<_> = projection
+                .items
+                .iter()
+                .map(|item| (item.reference.as_str(), item.alt.as_deref(), item.spoiler))
+                .collect();
+            assert_eq!(published, [("media:p", Some("First"), false), ("media:q", Some("Q"), false)], "{name}");
+            let measured: Vec<_> = projection.measurements.iter().filter_map(|m| Some((m.item?, m.value))).collect();
+            assert_eq!(measured, [(0, 5), (1, 1)], "{name}");
+            assert!(projection.changes.iter().all(|c| c.class != Class::Blocked && c.slot.is_none()));
+        }
+    }
+}
+
+#[test]
+fn repeated_selection_cannot_request_a_spoiler_for_an_unreferenced_item() {
+    let first = MediaFact { id: "a", format: Format::Image, alt: None, spoiler: false, inline: false };
+    let items = [first, MediaFact { spoiler: true, ..first }];
+    let projection = run("linkedin-plain", "", &Facts { items: Some(&items), ..Facts::default() });
+    assert!(projection.changes.iter().all(|c| c.reason != "media_spoiler_omitted"));
+    assert!(projection.changes.iter().any(|c| c.reason == "text_empty" && c.class == Class::Blocked));
+}
+
+#[test]
+fn omitted_spoiler_belongs_to_the_attached_image_in_the_description() {
+    let document = parse("Hello\n\n::media{id=\"p\"}", &[Media { id: "p", cover: None }]).unwrap();
+    let items = [MediaFact { id: "p", format: Format::Image, alt: None, spoiler: true, inline: false }];
+    for title in [None, Some("Given")] {
+        let facts = Facts { title, items: Some(&items), ..Facts::default() };
+        let projection = project(&document, target("youtube-plain").unwrap(), &facts);
+        assert_eq!(text(&projection, FieldName::Title), title.unwrap_or("Hello"));
+        assert_eq!(text(&projection, FieldName::Description), if title.is_some() { "Hello" } else { "" });
+        let attached = projection.changes.iter().find(|c| c.reason == "media_attached").unwrap();
+        let omitted = projection.changes.iter().find(|c| c.reason == "media_spoiler_omitted").unwrap();
+        assert_eq!(attached.field, FieldName::Description);
+        assert_eq!(document.source(attached.range.unwrap()), r#"::media{id="p"}"#);
+        assert_eq!(omitted.range, attached.range);
+        assert_eq!(omitted.slot, Some(Slot { block: None, item: 0 }));
+        assert_eq!(projection.items[0].reference, "media:p");
+        assert!(!projection.items[0].spoiler);
+        assert_eq!(omitted.field, FieldName::Description);
     }
 }
 

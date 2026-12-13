@@ -9,6 +9,8 @@ use super::layout::{blank, lines};
 use super::table::{BlocksForm, HtmlForm, Spoilers, Target, Unplaced, When};
 use super::{Measurement, shortened};
 
+const SCANNED_ITEMS: usize = 16;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub reference: String,
@@ -93,8 +95,10 @@ fn fit_alt(
     let fits = |text: &str| limits.iter().all(|limit| !limit.measure(text, &facts).exceeds());
     let measured: Vec<_> = limits.iter().map(|limit| limit.measure(alt, &facts)).collect();
     let worst = measured.iter().copied().find(measure::Measurement::exceeds);
-    let reach =
-        measured.iter().filter_map(|m| Some((m.maximum? as usize + 1).saturating_mul(m.unit.max_bytes()?))).min();
+    let reach = measured
+        .iter()
+        .filter_map(|m| Some((m.maximum? as usize).saturating_add(1).saturating_mul(m.unit.max_bytes()?)))
+        .min();
     let text = match worst {
         Some(_) => {
             let probe = &alt[..alt.floor_char_boundary(reach.unwrap_or(usize::MAX))];
@@ -133,15 +137,24 @@ pub(super) fn post_spoilers(spoilers: Spoilers, items: &[MediaFact]) -> bool {
     spoilers == Spoilers::Post && items.iter().any(|fact| fact.spoiler)
 }
 
-pub(super) fn attach(target: &'static Target, facts: &Facts, children: &[Node], threaded: bool) -> Attached {
+pub(super) fn attach(
+    target: &'static Target,
+    field: FieldName,
+    facts: &Facts,
+    children: &[Node],
+    threaded: bool,
+) -> Attached {
+    let mut attached = Attached { items: vec![], changes: vec![], measurements: vec![] };
+    let items = facts.items.unwrap_or_default();
+    if items.is_empty() {
+        return attached;
+    }
     let resolved = super::resolved(facts);
     let ranges = references(children);
     let limit = target.form.html().map_or(usize::MAX, HtmlForm::item_limit);
-    let items = facts.items.unwrap_or_default();
     let items = &items[..items.len().min(limit)];
     let spoilers = if super::story(target, facts) { Spoilers::None } else { target.spoilers };
     let marked = !threaded && post_spoilers(spoilers, items);
-    let mut attached = Attached { items: vec![], changes: vec![], measurements: vec![] };
     for (index, fact) in items.iter().enumerate() {
         let range = ranges.get(fact.id).map(|&top| children[top].range);
         let alt = authored(fact).and_then(|alt| {
@@ -165,20 +178,26 @@ pub(super) fn attach(target: &'static Target, facts: &Facts, children: &[Node], 
         };
         if let Some(when) = when {
             let slot = Some(Slot { block: None, item: index as u32 });
-            attached.changes.push(spoiler_change(target, when, range, slot));
+            attached.changes.push(spoiler_change(target, field, when, range, slot));
         }
         attached.items.push(Attachment { reference: format!("media:{}", fact.id), alt, spoiler });
     }
     attached
 }
 
-pub(super) fn widen_post(target: &Target, item: &mut Attachment, range: Option<Range>, slot: Option<Slot>) -> Change {
+pub(super) fn widen_post(
+    target: &Target,
+    field: FieldName,
+    item: &mut Attachment,
+    range: Option<Range>,
+    slot: Option<Slot>,
+) -> Change {
     item.spoiler = true;
-    spoiler_change(target, When::Post, range, slot)
+    spoiler_change(target, field, When::Post, range, slot)
 }
 
-fn spoiler_change(target: &Target, when: When, range: Option<Range>, slot: Option<Slot>) -> Change {
-    Change { slot, ..target.change(Feature::Media, Some(when), FieldName::Text, range) }
+fn spoiler_change(target: &Target, field: FieldName, when: When, range: Option<Range>, slot: Option<Slot>) -> Change {
+    Change { slot, ..target.change(Feature::Media, Some(when), field, range) }
 }
 
 pub fn placed(node: &Node) -> Option<Vec<&str>> {
@@ -207,12 +226,39 @@ pub fn references(nodes: &[Node]) -> HashMap<&str, usize> {
     found
 }
 
-pub fn positions<'a>(items: &[MediaFact<'a>]) -> HashMap<&'a str, usize> {
-    let mut found = HashMap::with_capacity(items.len());
-    for (index, item) in items.iter().enumerate() {
-        found.entry(item.id).or_insert(index);
+pub(super) fn selection<'a>(items: &[MediaFact<'a>]) -> Option<Vec<MediaFact<'a>>> {
+    let positions = Positions::new(items);
+    let first = |&(index, item): &(usize, &MediaFact)| positions.get(item.id) == Some(index);
+    if items.iter().enumerate().all(|entry| first(&entry)) {
+        return None;
     }
-    found
+    Some(items.iter().enumerate().filter(first).map(|(_, item)| *item).collect())
+}
+
+#[derive(Debug)]
+pub(super) struct Positions<'a> {
+    items: &'a [MediaFact<'a>],
+    index: Option<HashMap<&'a str, usize>>,
+}
+
+impl<'a> Positions<'a> {
+    pub(super) fn new(items: &'a [MediaFact<'a>]) -> Self {
+        let index = (items.len() > SCANNED_ITEMS).then(|| {
+            let mut index = HashMap::new();
+            for (at, item) in items.iter().enumerate() {
+                index.entry(item.id).or_insert(at);
+            }
+            index
+        });
+        Self { items, index }
+    }
+
+    pub(super) fn get(&self, id: &str) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(id).copied(),
+            None => self.items.iter().position(|item| item.id == id),
+        }
+    }
 }
 
 pub(super) fn kind(format: Format) -> Option<MediaKind> {
@@ -349,12 +395,12 @@ pub(super) fn layout(
         laid: Laid { blocks: vec![], attachments: vec![], changes: vec![], measurements: vec![] },
     };
     let ranges = references(children);
-    let indexes = positions(items);
+    let positions = Positions::new(items);
     for fact in items.iter().skip(maximum) {
         layouter.change(FieldName::Text, ranges.get(fact.id).map(|&top| children[top].range), When::Count);
     }
     for node in children {
-        if placed(node).is_some_and(|ids| ids.iter().any(|id| !indexes.contains_key(id))) {
+        if placed(node).is_some_and(|ids| ids.iter().any(|id| positions.get(id).is_none())) {
             layouter.change(FieldName::Text, Some(node.range), When::Missing);
         }
     }
@@ -379,8 +425,8 @@ pub(super) fn layout(
         }
         let mut kept = vec![];
         for id in placed(node).unwrap_or_default() {
-            match indexes.get(id) {
-                Some(&index) if index < maximum => kept.push((index, &items[index])),
+            match positions.get(id) {
+                Some(index) if index < maximum => kept.push((index, &items[index])),
                 _ => {}
             }
         }

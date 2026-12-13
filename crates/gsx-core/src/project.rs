@@ -1,6 +1,6 @@
 mod change;
 mod entities;
-mod facts;
+pub(crate) mod facts;
 mod fit;
 mod layout;
 pub mod links;
@@ -135,7 +135,7 @@ pub struct Context<'a> {
     open: Vec<Style>,
     allowed: bool,
     items: Option<&'a [MediaFact<'a>]>,
-    positions: OnceCell<HashMap<&'a str, usize>>,
+    positions: OnceCell<media::Positions<'a>>,
     anchors: Vec<Anchor>,
     alts: Vec<(usize, Option<String>)>,
     urls: Vec<String>,
@@ -150,12 +150,8 @@ impl<'a> Context<'a> {
         self.items.unwrap_or_default()
     }
 
-    fn positions(&self) -> &HashMap<&'a str, usize> {
-        self.positions.get_or_init(|| media::positions(self.items.unwrap_or_default()))
-    }
-
     pub fn position(&self, id: &str) -> Option<usize> {
-        self.positions().get(id).copied()
+        self.positions.get_or_init(|| media::Positions::new(self.items.unwrap_or_default())).get(id)
     }
 
     pub fn admit(&mut self, href: &str) -> bool {
@@ -279,7 +275,7 @@ impl<'a> Context<'a> {
     pub fn report_media(&mut self, node: &Node) {
         self.anchor(Some(node));
         let ids = node.media_ids().unwrap_or_default();
-        let listed = |id: &String| self.items.is_none() || self.positions().contains_key(id.as_str());
+        let listed = |id: &String| self.items.is_none() || self.position(id).is_some();
         let (some_listed, some_missing) = (ids.iter().any(listed), !ids.iter().all(listed));
         if some_missing {
             self.report_when(Feature::Media, Some(node.range), Some(When::Missing));
@@ -1153,7 +1149,16 @@ pub fn project(document: &Document, target: &'static Target, facts: &Facts) -> P
     project_with(document, target, facts, &Options::default())
 }
 
+pub fn project_checked(document: &Document, target: &'static Target, facts: &Facts) -> Result<Projection, String> {
+    if let Some(error) = facts::refused(facts) {
+        return Err(error);
+    }
+    Ok(project(document, target, facts))
+}
+
 pub fn project_with(document: &Document, target: &'static Target, facts: &Facts, options: &Options) -> Projection {
+    let selection = facts.items.and_then(media::selection);
+    let facts = &Facts { items: selection.as_deref().or(facts.items), ..*facts };
     let children = document.children();
     let title = target.fields(facts).find_map(|spec| match spec.source {
         Source::Title { fact } => Some((spec, fact)),
@@ -1245,13 +1250,18 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
     let mut blocks = vec![];
     let mut items = vec![];
     let mut alts = vec![];
-    let mut derived = false;
+    let mut body_field = None;
     let mut threaded = None;
     let mut spent: Spent = [0; 2];
     for spec in target.fields(facts) {
         let request = Request { target, spec, facts, options, spent };
         let fitted = match (spec.source, explicit, titled) {
             (Source::Body, ..) => {
+                let derived = body_field.is_some();
+                body_field.get_or_insert(spec.name);
+                if !derived && selection.is_some() {
+                    changes.push(request.change(Feature::Media, None, Some(When::Duplicate)));
+                }
                 if !derived && matches!(target_url, Some(None)) {
                     changes.push(request.change(Feature::TargetUrl, None, Some(When::Refused)));
                 }
@@ -1345,7 +1355,6 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
                             && (change.truncated.is_some() || change.class == Class::Blocked)
                     });
                 }
-                derived = true;
                 fitted
             }
             (Source::Title { .. }, Some(title), _) => explicit_title(&request, title),
@@ -1404,18 +1413,17 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
             text: rendered.text,
         });
     }
+    let body_field = body_field.unwrap_or(FieldName::Text);
     let blank = |text: &str| target.form.visible_blank(text, measure::blank);
     let later = threaded.as_ref().is_some_and(|(_, split)| split.parts.iter().any(|part| !blank(&part.rendered.text)));
     if facts.media_count == 0 && !later && fields.iter().all(|field| blank(&field.text)) {
         let end = children.last().map_or(0, |node| node.range.end);
-        let field =
-            target.fields(facts).find(|spec| spec.source == Source::Body).map_or(FieldName::Text, |spec| spec.name);
-        changes.push(target.change(Feature::Text, Some(When::Empty), field, Some(Range { start: 0, end })));
+        changes.push(target.change(Feature::Text, Some(When::Empty), body_field, Some(Range { start: 0, end })));
     } else {
         changes.append(&mut required);
     }
     if target.form.blocks().is_none() {
-        let attached = media::attach(target, facts, children, threaded.is_some());
+        let attached = media::attach(target, body_field, facts, children, threaded.is_some());
         items = attached.items;
         for (index, alt) in alts {
             items[index].alt = alt;
@@ -1573,7 +1581,7 @@ fn threaded_parts(
         if marked {
             for &(local, range) in &spoiler_sources {
                 let slot = (index == 0).then_some(Slot { block: None, item: local as u32 });
-                changes.push(media::widen_post(target, &mut attached[local], range, slot));
+                changes.push(media::widen_post(target, name, &mut attached[local], range, slot));
             }
         }
         spoiler_sources.clear();

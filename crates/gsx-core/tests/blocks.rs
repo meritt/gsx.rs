@@ -110,6 +110,29 @@ fn native_group_layouts_stay_grouped() {
 }
 
 #[test]
+fn repeated_selections_preserve_the_first_format_and_authored_group_order() {
+    let p = MediaFact { alt: Some("First"), ..image("p") };
+    let later = MediaFact { format: Format::Audio, inline: false, spoiler: true, alt: Some("Ignored"), ..p };
+    let items = [p, later, image("q")];
+    for (name, layout) in [("discord-blocks", Layout::Collage), ("slack-blocks", Layout::Slideshow)] {
+        let markdown = format!("::media{{ids=\"q,p\" layout=\"{}\"}}", layout.as_str());
+        let projection = run(name, &markdown, &items);
+        let published = vec![item("q"), Item { alt: Some("First".into()), ..item("p") }];
+        assert_eq!(projection.blocks, [Block::Media { items: published, layout: Some(layout) }]);
+        assert_eq!(projection.items, []);
+    }
+}
+
+#[test]
+fn repeated_references_place_the_same_selection_twice() {
+    let markdown = "::media{id=\"p\"}\n\nBetween\n\n::media{id=\"p\"}";
+    let projection = run("discord-blocks", markdown, &[image("p")]);
+    assert_eq!(projection.media, ["p", "p"]);
+    assert_eq!(projection.blocks, [single("p"), text("Between"), single("p")]);
+    assert_eq!(reasons(&projection), NONE);
+}
+
+#[test]
 fn other_group_layouts_split_into_single_items() {
     let items = [image("p"), image("q")];
     let projection = run("discord-blocks", "::media{ids=\"p,q\" layout=\"slideshow\"}", &items);
@@ -224,6 +247,18 @@ fn discord_keeps_ten_items() {
     let projection = run("discord-blocks", &markdown, &items);
     assert_eq!(projection.blocks.len(), 10);
     assert_eq!(reasons(&projection), [(Class::Omitted, Feature::Media, "media_count_exceeded")]);
+}
+
+#[test]
+fn repeated_selections_do_not_consume_discord_slots() {
+    let ids: Vec<String> = (0..10).map(|i| format!("m{i}")).collect();
+    let mut items: Vec<_> = ids.iter().map(|id| image(id)).collect();
+    items.insert(1, items[0]);
+    let projection = run("discord-blocks", "Before\n\n::media{id=\"m9\"}\n\nAfter", &items);
+    let mut expected: Vec<_> = ids[..9].iter().map(|id| single(id)).collect();
+    expected.extend([text("Before"), single("m9"), text("After")]);
+    assert_eq!(projection.blocks, expected);
+    assert!(projection.changes.iter().all(|c| c.reason != "media_count_exceeded"));
 }
 
 #[test]

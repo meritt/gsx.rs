@@ -1,6 +1,9 @@
 use super::limits::{CodePoints, Limit, Post, Reel, Story, Text, With, Without, limit};
 use super::plain::BODY;
-use super::{ALT_REFUSED, DATE_BOUNDS, DEFAULT, MATH, TELEGRAM_TIME_FORMATS, TEXT, THREADED_TEXT, rule};
+use super::{
+    ALT_REFUSED, ALT_TRUNCATED, DATE_BOUNDS, DEFAULT, MATH, MEDIA_COUNT, MEDIA_CUT, MEDIA_DUPLICATE, MEDIA_MISSING,
+    MEDIA_SPLIT, SPOILER_OMITTED, TELEGRAM_TIME_FORMATS, TEXT, THREADED_TEXT, rule,
+};
 use crate::document::Layout;
 use crate::forms::html::RENDERER;
 use crate::measure::Placement;
@@ -38,11 +41,7 @@ const MEDIA: Rule = Rule {
     feature: Feature::Media,
     class: Approximated,
     reason: "media_attached",
-    conditions: &[
-        Condition { when: When::Missing, class: Omitted, reason: "media_missing" },
-        Condition { when: When::Spoiler, class: Omitted, reason: "media_spoiler_omitted" },
-        ALT_REFUSED,
-    ],
+    conditions: &[MEDIA_MISSING, SPOILER_OMITTED, ALT_REFUSED, MEDIA_DUPLICATE],
 };
 const HIDDEN: Spoilers = Spoilers::Items(&[Format::Image, Format::Gif, Format::Video]);
 const LINK_TITLE: Rule = rule(Feature::LinkTitle, Omitted, "link_title_omitted");
@@ -184,13 +183,14 @@ pub static TELEGRAM_RICH: Target = Target {
                 class: Approximated,
                 reason: "media_attached",
                 conditions: &[
-                    Condition { when: When::Group, class: Approximated, reason: "media_group_split" },
-                    Condition { when: When::Cut, class: Approximated, reason: "media_after_cut" },
-                    Condition { when: When::Truncated, class: Approximated, reason: "media_alt_truncated" },
+                    MEDIA_SPLIT,
+                    MEDIA_CUT,
+                    ALT_TRUNCATED,
                     Condition { when: When::Empty, class: Omitted, reason: "media_alt_omitted" },
-                    Condition { when: When::Count, class: Omitted, reason: "media_count_exceeded" },
-                    Condition { when: When::Missing, class: Omitted, reason: "media_missing" },
-                    Condition { when: When::Spoiler, class: Omitted, reason: "media_spoiler_omitted" },
+                    MEDIA_COUNT,
+                    MEDIA_MISSING,
+                    SPOILER_OMITTED,
+                    MEDIA_DUPLICATE,
                 ],
             },
             rule(Feature::Link, Omitted, "link_label_invisible"),
