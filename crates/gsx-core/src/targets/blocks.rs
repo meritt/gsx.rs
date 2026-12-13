@@ -68,7 +68,7 @@ static DISCORD_FORM_BLOCKS: BlocksForm = BlocksForm {
 
 pub static DISCORD: Target = blocks(
     "discord-blocks",
-    rules!(Rules { media: media("media_as_file"), ..DISCORD_RULES }),
+    rules!(DISCORD_FORM_BLOCKS.text => Rules { media: media("media_as_file"), ..DISCORD_RULES }),
     &DISCORD_FORM_BLOCKS,
     &[limit(Text, CodePoints, 4000), limit(Alt, CodePoints, 1024)],
 );
@@ -87,7 +87,7 @@ static SLACK_FORM_BLOCKS: BlocksForm = BlocksForm {
 
 pub static SLACK: Target = blocks(
     "slack-blocks",
-    rules!(Rules { media: media("media_attached"), ..SLACK_RULES }),
+    rules!(SLACK_FORM_BLOCKS.text => Rules { media: media("media_attached"), ..SLACK_RULES }),
     &SLACK_FORM_BLOCKS,
     &[limit(Text, CodePoints, 12000), limit(Alt, CodePoints, 2000)],
 );

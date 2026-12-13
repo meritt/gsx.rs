@@ -354,6 +354,17 @@ impl MarkdownForm {
         self.native.contains(&feature)
     }
 
+    pub(crate) const fn labels_datetime(&self) -> bool {
+        let mut template = self.datetime.as_bytes();
+        while let [_, rest @ ..] = template {
+            if matches!(template.first_chunk(), Some(b"$label")) {
+                return true;
+            }
+            template = rest;
+        }
+        false
+    }
+
     fn describe(&self, out: &mut String) {
         let delimiters = join(
             self.delimiters.iter().map(|(feature, delimiter)| format!("{}={}", feature.name(), quoted(delimiter))),

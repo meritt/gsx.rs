@@ -106,6 +106,11 @@ const SPOILERS_PER_POST: Rule = Rule {
 };
 
 macro_rules! rules {
+    ($form:expr => $rules:expr) => {{
+        const ALL: &[Rule] = rules!($rules);
+        const REACHABLE: ([Rule; ALL.len()], usize) = $crate::targets::markdown::reachable($form, ALL);
+        REACHABLE.0.split_at(REACHABLE.1).0
+    }};
     ($rules:expr $(, $extra:expr)* $(,)?) => {{
         const RULES: Rules = $rules;
         &[
