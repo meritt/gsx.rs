@@ -89,8 +89,7 @@ enum Descent {
 }
 
 struct Entry {
-    from: At,
-    to: At,
+    range: Range,
     fitted: Fitted,
     boundary: Option<Boundary>,
     media: Vec<String>,
@@ -139,7 +138,8 @@ pub(super) fn split(
     while cursor.at.block < body.len() {
         let first = entries.is_empty();
         let plan = splitter.plan(cursor, first)?;
-        let (mut fitted, truncated) = splitter.fitted(cursor.at, &plan, first)?;
+        let range = splitter.range(cursor.at, plan.to);
+        let (mut fitted, truncated) = splitter.fitted(cursor.at, &plan, first, range.end)?;
         fitted.rendered.changes = vec![];
         fitted.rendered.alts = vec![];
         let mut media = vec![];
@@ -151,21 +151,22 @@ pub(super) fn split(
         let blank = request.target.form.visible_blank(&fitted.rendered.text, measure::blank);
         match entries.last_mut() {
             Some(previous) if blank && media.is_empty() && truncated.is_none() => {
-                previous.to = plan.to;
+                if let Some(change) = &mut previous.truncated
+                    && let Some(dropped) = &mut change.range
+                {
+                    if let Some(cut) = &mut change.truncated {
+                        cut.exact &= dropped.end == previous.range.end;
+                    }
+                    dropped.end = range.end;
+                }
+                previous.range.end = range.end;
                 previous.boundary = Some(plan.boundary);
             }
-            _ => entries.push(Entry {
-                from: cursor.at,
-                to: plan.to,
-                fitted,
-                boundary: Some(plan.boundary),
-                media,
-                truncated,
-            }),
+            _ => entries.push(Entry { range, fitted, boundary: Some(plan.boundary), media, truncated }),
         }
         cursor = plan.next;
     }
-    splitter.assemble(entries)
+    Splitter::assemble(entries)
 }
 
 fn furthest(count: usize, mut fits: impl FnMut(usize) -> bool) -> Option<usize> {
@@ -301,7 +302,7 @@ impl<'s> Splitter<'s> {
     fn draw(&self, nodes: &[Node], cut: Option<&Cut>, first: bool) -> Rendered {
         let target = self.request.target;
         let rendered =
-            render(target, self.request.facts, self.request.spec.name, self.request.spent, cut, false, |context| {
+            render(target, self.request.facts, self.request.spec.name, self.request.spent, cut, false, &|context| {
                 (target.renderer.blocks)(context, nodes);
             });
         if first { appended(target, rendered, self.suffix) } else { rendered }
@@ -325,7 +326,7 @@ impl<'s> Splitter<'s> {
     fn inline(&self, node: &Node) -> usize {
         let target = self.request.target;
         let rendered =
-            render(target, self.request.facts, self.request.spec.name, self.request.spent, None, false, |context| {
+            render(target, self.request.facts, self.request.spec.name, self.request.spent, None, false, &|context| {
                 (target.renderer.inline)(context, std::slice::from_ref(node));
             });
         self.visible(&rendered).units
@@ -649,7 +650,7 @@ impl<'s> Splitter<'s> {
         ids
     }
 
-    fn fitted(&self, from: At, plan: &Plan, first: bool) -> Option<(Fitted, Option<Change>)> {
+    fn fitted(&self, from: At, plan: &Plan, first: bool, end: u32) -> Option<(Fitted, Option<Change>)> {
         if !plan.oversized {
             let rendered = match self.admitted.take() {
                 Some((key, rendered)) if key == (from, plan.to, plan.kind, first) => rendered,
@@ -662,7 +663,7 @@ impl<'s> Splitter<'s> {
         let nodes = self.nodes(from, plan.to);
         let facts = Facts { media: plan.kind, ..*self.request.facts };
         let request = Request { facts: &facts, ..*self.request };
-        request.fit_part(&|| Outline::of_nodes(self.document, &nodes, request.target.form), &|cut| {
+        request.fit_part(&|| Outline::of_nodes(self.document, &nodes, request.target.form, end), &|cut| {
             self.draw(&nodes, cut, first)
         })
     }
@@ -712,7 +713,7 @@ impl<'s> Splitter<'s> {
         Range { start, end: end.max(start) }
     }
 
-    fn assemble(&self, mut entries: Vec<Entry>) -> Option<Split> {
+    fn assemble(mut entries: Vec<Entry>) -> Option<Split> {
         if entries.len() < 2 {
             return None;
         }
@@ -723,10 +724,11 @@ impl<'s> Splitter<'s> {
             Split { parts: vec![], ranges: vec![], boundaries: vec![], media: vec![], media_ranges: vec![] };
         let mut truncations = vec![];
         for entry in entries {
-            let range = self.range(entry.from, entry.to);
+            let range = entry.range;
             if let Some(mut change) = entry.truncated {
-                let dropped = change.range.map_or(range.start, |dropped| dropped.start);
-                change.range = Some(Range { start: dropped.clamp(range.start, range.end), end: range.end });
+                if let Some(dropped) = &mut change.range {
+                    dropped.start = dropped.start.clamp(range.start, range.end);
+                }
                 truncations.push(change);
             }
             split.parts.push(entry.fitted);

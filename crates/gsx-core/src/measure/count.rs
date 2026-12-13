@@ -141,7 +141,9 @@ pub(super) fn cluster_prefixes(text: &str, ends: &[usize], weighted: bool) -> Me
         prefixes.record(at, value as u64);
         let mut chars = cluster.chars();
         let single = chars.next().filter(|_| chars.next().is_none());
-        value += if weighted && (single.is_some_and(emoji::presentation) || emoji::rgi_prefix(cluster) == cluster.len())
+        value += if weighted
+            && cluster.len() > 1
+            && (single.is_some_and(emoji::presentation) || emoji::rgi_prefix(cluster) == cluster.len())
         {
             cluster.len()
         } else {

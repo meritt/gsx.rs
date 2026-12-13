@@ -3,8 +3,8 @@ pub mod html;
 pub mod markdown;
 pub mod plain;
 
-use crate::document::{Kind, Node};
-use crate::project::{Feature, Piece};
+use crate::document::{Kind, Node, Range};
+use crate::project::{Context, Feature, Piece};
 
 fn media(node: &Node) -> bool {
     node.media_ids().is_some()
@@ -41,6 +41,12 @@ fn language(lang: Option<&str>) -> &str {
             && lang.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'+' | b'.' | b'-'))
     })
     .unwrap_or("")
+}
+
+fn omit_link_title(context: &mut Context, title: Option<&str>, range: Range) {
+    if title.is_some() {
+        context.report(Feature::LinkTitle, range);
+    }
 }
 
 fn label(nodes: &[Node], out: &mut String, hrefs: bool) {

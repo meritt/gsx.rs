@@ -6,8 +6,8 @@ mod tables;
 
 use std::ops::Range;
 
-pub(crate) use grapheme::Segmenter;
 pub use grapheme::{Clusters, clusters};
+pub(crate) use grapheme::{Segmenter, simple_width};
 pub use rules::{Condition, Context, Field, Limit, Maximum, Measurement, MediaKind, Placement, Rendering};
 pub(crate) use rules::{given, limit, resolved, unlimited};
 pub use tables::UNICODE_VERSION;

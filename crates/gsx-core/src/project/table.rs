@@ -6,6 +6,7 @@ use crate::document::{Layout, MEDIA_GROUP_MAX, MEDIA_GROUP_MIN, Node, Range, Tim
 use super::Context;
 use super::change::{Change, Class, Feature, FieldName};
 use super::facts::{Facts, Format, MediaFact};
+use super::layout;
 use crate::measure::{self, Fact, Maximum, MediaKind, Placement, Unit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -498,6 +499,14 @@ impl Form {
         }
     }
 
+    pub(super) fn open_entities(self, allowed: bool) -> Option<&'static EntityForm> {
+        self.entities().filter(|form| allowed || !form.gated)
+    }
+
+    pub(super) fn native_style(self, allowed: bool, feature: Feature) -> Option<Style> {
+        self.open_entities(allowed).and_then(|form| form.style(feature))
+    }
+
     pub const fn html(self) -> Option<&'static HtmlForm> {
         match self {
             Form::Html(form) => Some(form),
@@ -666,7 +675,7 @@ fn visible_parts(text: &str, form: &HtmlForm, window: usize, emit: &mut dyn FnMu
     let mut rest = text;
     while !rest.is_empty() {
         let scope = &rest[..rest.floor_char_boundary(window)];
-        let Some(at) = scope.bytes().position(|byte| byte == b'<' || byte == b'&') else {
+        let Some(at) = layout::markup(scope) else {
             if !push(scope, &mut boundary) {
                 return false;
             }
@@ -692,7 +701,7 @@ fn visible_parts(text: &str, form: &HtmlForm, window: usize, emit: &mut dyn FnMu
             let (decoded, length) = [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&amp;", "&")]
                 .into_iter()
                 .find(|(entity, _)| rest.starts_with(entity))
-                .map_or(("&", 1), |(entity, char)| (char, entity.len()));
+                .map_or((&rest[..1], 1), |(entity, char)| (char, entity.len()));
             if !push(decoded, &mut boundary) {
                 return false;
             }

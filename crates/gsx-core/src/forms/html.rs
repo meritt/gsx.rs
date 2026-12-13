@@ -1,4 +1,4 @@
-use super::{label, language, math_block, media, spelled, underlined, wrapper};
+use super::{label, language, math_block, media, omit_link_title, spelled, underlined, wrapper};
 use crate::document::{Align, Kind, Node, Range};
 use crate::measure::{self, Field, Placement};
 use crate::project::{
@@ -27,6 +27,8 @@ struct Counted {
 struct Html {
     form: &'static HtmlForm,
     open: Vec<Element>,
+    inline_depth: usize,
+    anchor_text: bool,
     quoted: u32,
     segment: Option<usize>,
     counted: Counted,
@@ -47,7 +49,7 @@ struct Figure {
     group: bool,
     cut: bool,
     range: Option<Range>,
-    alts: Vec<(usize, Option<String>)>,
+    indices: Vec<usize>,
 }
 
 fn form(context: &Context) -> &'static HtmlForm {
@@ -81,9 +83,10 @@ pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-fn formula(context: &mut Context, node: &Node, value: &str, tag: &str) {
+fn formula(context: &mut Context, node: &Node, value: &str, tag: &str) -> bool {
     let cut = context.cut_at(node);
-    if cut.is_none_or(|cut| cut.after_atomic) {
+    let kept = cut.is_none_or(|cut| cut.after_atomic);
+    if kept {
         let writer = context.writer();
         writer.source(node.range);
         writer.raw(&format!("<{tag}>"));
@@ -95,45 +98,33 @@ fn formula(context: &mut Context, node: &Node, value: &str, tag: &str) {
     if cut.is_some() {
         context.leaf(node, "");
     }
+    kept
 }
 
-fn formatting(nodes: &[Node], decorated: bool) -> usize {
-    nodes
-        .iter()
-        .map(|node| match node.kind {
-            Kind::InlineCode { .. } | Kind::Math { .. } => 1,
-            Kind::Link { .. } => {
-                1 + usize::from(decorated && !underlined(&node.children)) + formatting(&node.children, decorated)
-            }
-            Kind::Underline => 1 + formatting(&node.children, false),
-            Kind::Datetime { .. } => 1 + formatting(&node.children, decorated),
-            ref kind if wrapper(kind).is_some() => 1 + formatting(&node.children, decorated),
-            _ => 0,
-        })
-        .max()
-        .unwrap_or(0)
+fn tag_name(tag: &str) -> &str {
+    tag.split([' ', '>']).next().unwrap_or_default()
 }
 
 fn without_empty(form: &HtmlForm, text: &str) -> String {
     let removable = |name: &str| form.tags.iter().any(|&(feature, tag)| tag == name && feature != Feature::InlineCode);
     let mut out = String::with_capacity(text.len());
-    let mut open: Vec<(&str, usize, usize)> = vec![];
+    let mut open = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find('<') {
         out.push_str(&rest[..at]);
         let end = rest[at..].find('>').map_or(rest.len(), |end| at + end + 1);
         let tag = &rest[at..end];
         rest = &rest[end..];
-        let name = tag.trim_start_matches(['<', '/']).split([' ', '>']).next().unwrap_or("");
-        if !removable(name) {
+        let closing = tag.starts_with("</");
+        if !removable(tag_name(&tag[1 + usize::from(closing)..])) {
             out.push_str(tag);
-        } else if tag.starts_with("</") {
+        } else if closing {
             match open.pop() {
-                Some((_, start, after)) if out.len() == after => out.truncate(start),
+                Some((start, after)) if out.len() == after => out.truncate(start),
                 _ => out.push_str(tag),
             }
         } else {
-            open.push((name, out.len(), out.len() + tag.len()));
+            open.push((out.len(), out.len() + tag.len()));
             out.push_str(tag);
         }
     }
@@ -146,6 +137,8 @@ impl Html {
         Html {
             form,
             open: vec![],
+            inline_depth: 0,
+            anchor_text: false,
             quoted: 0,
             segment: None,
             counted: Counted::default(),
@@ -295,7 +288,8 @@ impl Html {
                     if meta {
                         context.report_when(Feature::CodeBlock, Some(node.range), Some(When::Info));
                     }
-                    return formula(context, node, value, tags.block);
+                    formula(context, node, value, tags.block);
+                    return;
                 }
                 None => context.report(Feature::Math, node.range),
             }
@@ -330,22 +324,23 @@ impl Html {
             if context.done() {
                 break;
             }
+            let before = context.writer().mark();
             match &node.kind {
                 Kind::Text { value } => context.leaf(node, value),
                 Kind::Break => context.writer().push("\n"),
                 Kind::InlineCode { value } => self.code(context, node, value),
                 Kind::Math { value } => {
                     if let Some(tags) = self.form.math {
-                        formula(context, node, value, tags.inline);
+                        if formula(context, node, value, tags.inline) {
+                            self.count_inline();
+                        }
                     } else {
                         context.report(Feature::Math, node.range);
                         context.leaf_with(node, value, spelled);
                     }
                 }
                 Kind::Link { url, title, .. } => {
-                    if title.is_some() {
-                        context.report(Feature::LinkTitle, node.range);
-                    }
+                    omit_link_title(context, title.as_deref(), node.range);
                     let open = format!("<a href=\"{}\">", attribute(&href(url)));
                     self.element(context, node, Feature::Link, open);
                 }
@@ -375,6 +370,11 @@ impl Html {
                     }
                     None => self.inline(context, &node.children),
                 },
+            }
+            if matches!(node.kind, Kind::Text { .. } | Kind::Break | Kind::Math { .. })
+                && context.writer().mark() > before
+            {
+                self.anchor_text = true;
             }
         }
     }
@@ -408,23 +408,37 @@ impl Html {
             let end = format!("</{tag}>");
             self.open.push(Element { start, end, feature: None, range: node.range, exclusive: false });
         }
-        let name = start[1..].split([' ', '>']).next().unwrap_or("");
-        let end = format!("</{name}>");
+        let end = format!("</{}>", tag_name(&start[1..]));
         let element = Element { start, end, feature: Some(feature), range: node.range, exclusive };
+        let previous_depth = self.inline_depth;
+        if feature == Feature::Link {
+            self.anchor_text = self.form.code_contained;
+        }
         let visible = self.wrapped(context, element, &node.children);
         if underline.is_some() {
             let element = self.open.pop().expect("the underline pushed above");
             context.writer().raw(&element.end);
         }
-        if !visible && feature == Feature::Link {
+        if feature != Feature::Link {
+            return;
+        }
+        if !visible {
             let plain = context.target.form.visible(context.writer().since(before)).into_owned();
             context.writer().edit(|text| text.truncate(before));
+            self.inline_depth = previous_depth;
             context.writer().push(&plain);
             context.report_when(feature, Some(node.range), Some(When::LabelInvisible));
+        } else if context.done() && self.anchor_text {
+            context.anchor(Some(node));
         }
     }
 
+    fn count_inline(&mut self) {
+        self.inline_depth = self.inline_depth.max(self.open.len() + 1);
+    }
+
     fn wrapped(&mut self, context: &mut Context, element: Element, children: &[Node]) -> bool {
+        self.count_inline();
         context.writer().raw(&element.start);
         let content = context.writer().mark();
         self.open.push(element);
@@ -440,6 +454,7 @@ impl Html {
             context.report(Feature::InlineCode, node.range);
             return context.leaf(node, value);
         };
+        self.count_inline();
         let split = !self.form.code_contained && !self.open.is_empty();
         if split {
             for element in &self.open {
@@ -532,8 +547,8 @@ impl Html {
         let markup = self.medium(index);
         context.writer().raw(&markup);
         let end = context.writer().mark();
-        let alts = vec![(index, self.media[index].alt.clone())];
-        self.figures.push(Figure { start, end, group: false, cut: context.done(), range, alts });
+        let indices = vec![index];
+        self.figures.push(Figure { start, end, group: false, cut: context.done(), range, indices });
     }
 
     fn place(&mut self, context: &mut Context, node: &Node, indices: &[usize], level: usize) {
@@ -555,14 +570,13 @@ impl Html {
                 }
                 let end = context.writer().mark();
                 context.writer().raw(&format!("</{name}>"));
-                let alts = indices.iter().map(|&index| (index, self.media[index].alt.clone())).collect();
                 self.figures.push(Figure {
                     start,
                     end,
                     group: true,
                     cut: context.done(),
                     range: Some(node.range),
-                    alts,
+                    indices: indices.to_vec(),
                 });
                 return;
             }
@@ -601,50 +615,53 @@ impl Html {
             } else {
                 None
             };
-            let mut entries: Vec<String> = vec![];
-            for (index, (item, alt)) in figure.alts.iter().enumerate() {
-                let Some(alt) = alt.as_deref().filter(|alt| !alt.trim().is_empty()) else { continue };
+            let mut lines = String::new();
+            let mut collapsed = false;
+            for (index, item) in figure.indices.into_iter().enumerate() {
+                let Some(alt) = self.media[item].alt.as_deref().filter(|alt| !alt.trim().is_empty()) else { continue };
                 let prefix = if figure.group { format!("{}. ", index + 1) } else { String::new() };
-                let overhead = cost(&format!("\n{prefix}"));
+                let joint = lines.ends_with("\n\n");
+                let overhead = cost(&prefix) + if joint { 0 } else { cost("\n") };
                 let room = remaining.saturating_sub(overhead);
-                let value = cost(alt);
+                let excess = alt.find("\n\n\n");
+                let mut text = collapse_breaks(alt, "\n", "\n\n\n");
+                let value = cost(&text);
                 let whole = before.is_some_and(|before| {
                     before.saturating_add(kept).saturating_add(overhead).saturating_add(value) <= maximum
                 });
-                let text = if whole || value <= room {
-                    alt.to_owned()
-                } else if room == 0 {
-                    String::new()
-                } else {
-                    shortened(alt, |candidate| cost(candidate) <= room)
-                };
-                if text != alt {
+                if !whole && value > room {
+                    text =
+                        if room == 0 { String::new() } else { shortened(&text, |candidate| cost(candidate) <= room) };
                     let when = if text.is_empty() { When::Empty } else { When::Truncated };
                     let unit = limit.map_or(measure::Unit::CodePoints, |limit| limit.unit);
+                    let value = cost(alt) as u32;
                     context.record(Change {
-                        truncated: Some(Truncated { unit, maximum: room as u32, value: value as u32, exact: false }),
-                        slot: Some(Slot { block: None, item: *item as u32 }),
+                        truncated: Some(Truncated { unit, maximum: room as u32, value, exact: false }),
+                        slot: Some(Slot { block: None, item: item as u32 }),
                         ..context.target.change(Feature::Media, Some(when), FieldName::Alt, figure.range)
                     });
-                    context.published_alt(*item, Some(text.clone()).filter(|text| !text.is_empty()));
+                    context.published_alt(item, Some(text.clone()).filter(|text| !text.is_empty()));
                 }
                 if !text.is_empty() {
                     let spent = overhead + cost(&text);
                     remaining = remaining.saturating_sub(spent);
                     kept += spent;
-                    entries.push(prefix + &text);
+                    collapsed |= joint || excess.is_some_and(|at| text.starts_with(&alt[..at + 2]));
+                    if !lines.is_empty() && !joint {
+                        lines.push('\n');
+                    }
+                    lines.push_str(&prefix);
+                    lines.push_str(&text);
                 }
             }
-            if entries.is_empty() {
+            if lines.is_empty() {
                 continue;
             }
-            let lines = escape(&entries.join("\n")).replace('\n', BREAK);
-            let caption = if lines.contains(EXCESS) {
+            if collapsed {
                 context.report_when(Feature::Text, figure.range, Some(When::BlankLines));
-                format!("<figcaption>{}</figcaption>", collapse_breaks(&lines))
-            } else {
-                format!("<figcaption>{lines}</figcaption>")
-            };
+            }
+            let lines = escape(&lines).replace('\n', BREAK);
+            let caption = format!("<figcaption>{lines}</figcaption>");
             if figure.group {
                 inserts.push((figure.end, caption));
             } else {
@@ -715,8 +732,7 @@ impl Html {
             Kind::Paragraph | Kind::Heading { .. } => &node.children[..],
             _ => std::slice::from_ref(node),
         };
-        let decorated = self.form.tag(Feature::Underline).is_some();
-        let depth = level + usize::from(heading) + formatting(children, decorated);
+        self.inline_depth = 0;
         let start = context.writer().mark();
         context.writer().raw(separator);
         let body = context.writer().mark();
@@ -734,8 +750,8 @@ impl Html {
         }
         let trimmed = inner.trim_start_matches(BREAK).trim_end_matches(BREAK);
         let excess = trimmed.contains(EXCESS);
-        let kept = (excess || trimmed.len() < inner.len()).then(|| collapse_breaks(trimmed));
-        self.count(context, node.range, depth);
+        let kept = (excess || trimmed.len() < inner.len()).then(|| collapse_breaks(trimmed, BREAK, EXCESS));
+        self.count(context, node.range, level + self.inline_depth);
         if excess {
             context.report_when(Feature::Text, Some(node.range), Some(When::BlankLines));
         }
@@ -793,17 +809,8 @@ impl Html {
                     if context.done() {
                         break;
                     }
-                    let decorated = self.form.tag(Feature::Underline).is_some();
-                    let formatted =
-                        row.children.iter().map(|cell| formatting(&cell.children, decorated)).max().unwrap_or(0);
-                    self.count(context, row.range, level + 1 + formatted);
-                    if let Some(limits) = self.form.structure
-                        && row.children.len() > limits.columns
-                        && !self.counted.columns_reported
-                    {
-                        self.counted.columns_reported = true;
-                        context.report_when(Feature::Table, Some(node.range), Some(When::Columns));
-                    }
+                    let row_start = context.pending_changes().len();
+                    self.inline_depth = 0;
                     let tag = if index == 0 { "th" } else { "td" };
                     context.writer().raw("<tr>");
                     for (column, cell) in row.children.iter().enumerate() {
@@ -820,6 +827,16 @@ impl Html {
                         context.writer().raw(&format!("</{tag}>"));
                     }
                     context.writer().raw("</tr>");
+                    let cell_changes = context.pending_changes().len() - row_start;
+                    self.count(context, row.range, level + 1 + self.inline_depth);
+                    if let Some(limits) = self.form.structure
+                        && row.children.len() > limits.columns
+                        && !self.counted.columns_reported
+                    {
+                        self.counted.columns_reported = true;
+                        context.report_when(Feature::Table, Some(node.range), Some(When::Columns));
+                    }
+                    context.pending_changes()[row_start..].rotate_left(cell_changes);
                 }
                 context.writer().raw("</table>");
             }
@@ -849,13 +866,12 @@ const BREAK: &str = "<br>";
 const GAP: &str = "<br><br>";
 const EXCESS: &str = "<br><br><br>";
 
-fn collapse_breaks(text: &str) -> String {
+fn collapse_breaks(text: &str, line_break: &str, excess: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find(EXCESS) {
-        out.push_str(&rest[..at]);
-        out.push_str(GAP);
-        rest = rest[at..].trim_start_matches(BREAK);
+    while let Some(at) = rest.find(excess) {
+        out.push_str(&rest[..at + 2 * line_break.len()]);
+        rest = rest[at..].trim_start_matches(line_break);
     }
     out.push_str(rest);
     out

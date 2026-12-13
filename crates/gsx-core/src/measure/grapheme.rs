@@ -64,16 +64,7 @@ pub(crate) struct Segmenter {
 }
 
 impl Segmenter {
-    fn property(&mut self, char: char) -> Property {
-        let point = char as u32;
-        if point < 0x7F {
-            return Property(match point {
-                0x0A => LF,
-                0x0D => CR,
-                0x00..0x20 => CONTROL,
-                _ => OTHER,
-            });
-        }
+    fn property(&mut self, point: u32) -> Property {
         if !(self.range.0..self.range.1).contains(&point) {
             let block = BREAK_STARTS.partition_point(|&start| start <= point) - 1;
             let (mut index, mut start) = (block * BREAK_BLOCK, BREAK_STARTS[block]);
@@ -90,8 +81,8 @@ impl Segmenter {
     }
 
     pub(crate) fn starts(&mut self, char: char) -> bool {
-        if (char as u32) < 0x7F {
-            let class = self.property(char).class();
+        let point = char as u32;
+        if let Some(class) = uniform(point) {
             let starts = self.previous.is_none_or(|previous| match class {
                 OTHER => previous != PREPEND,
                 LF => previous != CR,
@@ -103,7 +94,7 @@ impl Segmenter {
             self.previous = Some(class);
             return starts;
         }
-        let next = self.property(char);
+        let next = self.property(point);
         let class = next.class();
         let starts = self.previous.is_none_or(|previous| self.breaks(previous, next));
         self.regional_odd =
@@ -138,6 +129,24 @@ impl Segmenter {
     }
 }
 
+fn uniform(point: u32) -> Option<u8> {
+    match point {
+        0x20..0x7F | 0x400..0x480 => Some(OTHER),
+        0x0A => Some(LF),
+        0x0D => Some(CR),
+        0x00..0x20 => Some(CONTROL),
+        _ => None,
+    }
+}
+
+pub(crate) fn simple_width(byte: u8) -> usize {
+    match byte {
+        b' '..=b'~' => 1,
+        0xD0 | 0xD1 => 2,
+        _ => 0,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Clusters<'a> {
     text: &'a str,
@@ -165,4 +174,26 @@ impl<'a> Iterator for Clusters<'a> {
 
 pub fn clusters(text: &str) -> Clusters<'_> {
     Clusters { text, chars: text.char_indices(), segmenter: Segmenter::default(), start: 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OTHER, Segmenter, simple_width, uniform};
+
+    #[test]
+    fn shortcuts_agree_with_the_break_table() {
+        let mut segmenter = Segmenter::default();
+        for char in (0..0x3000).filter_map(char::from_u32) {
+            let point = u32::from(char);
+            let listed = segmenter.property(point).0;
+            if let Some(class) = uniform(point) {
+                assert_eq!(class, listed, "U+{point:04X}");
+            }
+            let width = simple_width(char.to_string().as_bytes()[0]);
+            if width > 0 {
+                assert_eq!((width, listed), (char.len_utf8(), OTHER), "U+{point:04X}");
+                assert!(width == 1 || char.is_alphabetic(), "U+{point:04X}");
+            }
+        }
+    }
 }

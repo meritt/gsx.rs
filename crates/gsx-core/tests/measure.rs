@@ -21,8 +21,9 @@ fn mastodon(text: &str, urls: &[Range<usize>], elided: &[Range<usize>], reserved
 
 #[test]
 fn segments_like_unicode_grapheme_break_test() {
+    const UNICODE_17_GRAPHEME_BREAK_CASES: usize = 766;
     let data = include_str!("measure/GraphemeBreakTest.txt");
-    let mut lines = data.lines();
+    let mut lines = data.strip_suffix('\n').expect("incomplete GraphemeBreakTest line").lines();
     assert_eq!(lines.next(), Some(gsx_core::measure::UNICODE_VERSION));
     let mut checked = 0;
     for line in lines {
@@ -35,7 +36,7 @@ fn segments_like_unicode_grapheme_break_test() {
                 hex => text.push(char::from_u32(u32::from_str_radix(hex, 16).unwrap()).unwrap()),
             }
         }
-        expected.pop();
+        assert_eq!(expected.pop(), Some(text.len()), "{line}");
         let mut actual = vec![];
         let mut at = 0;
         for cluster in clusters(&text) {
@@ -45,7 +46,7 @@ fn segments_like_unicode_grapheme_break_test() {
         assert_eq!(actual, expected, "{line}");
         checked += 1;
     }
-    assert!(checked > 700);
+    assert_eq!(checked, UNICODE_17_GRAPHEME_BREAK_CASES);
 }
 
 #[test]

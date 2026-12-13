@@ -206,6 +206,15 @@ fn line_starts_are_neutralised() {
 }
 
 #[test]
+fn list_continuations_keep_their_tab_stops_after_an_escape() {
+    let source = "- \\# a\n  &#9;b\n  &#9;&#9;c\n  2\\. 😀";
+    let expected = "- \\# a  \n  \tb  \n  \u{a0}\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}c  \n  2\\. 😀";
+    for target in ["slack-markdown", "slack-blocks"] {
+        assert_eq!(text(&run(target, source)), expected);
+    }
+}
+
+#[test]
 fn provider_spans_stay_live() {
     assert_eq!(text(&run("discord-markdown", "a_b https://x.io/a_b @c_d")), "a\\_b https://x.io/a_b @c_d");
     assert_eq!(text(&run("slack-markdown", "a_b https://x.io/a_b. c.d")), "a\\_b https://x.io/a_b. c.d");
