@@ -83,6 +83,7 @@ jobs:
         run: cargo xtask package crate "$RUNNER_TEMP/package"
 
       - name: Upload
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-crate
@@ -170,6 +171,7 @@ jobs:
         run: cargo xtask package npm "$RUNNER_TEMP/package" --replay
 
       - name: Upload
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-npm
@@ -200,6 +202,7 @@ jobs:
         run: cargo xtask package swift "$RUNNER_TEMP/package" --replay
 
       - name: Upload
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-swift
@@ -266,6 +269,7 @@ jobs:
             '
 
       - name: Upload
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.platform }}
@@ -306,6 +310,7 @@ jobs:
         run: cargo xtask package python "$RUNNER_TEMP/package" --replay
 
       - name: Upload
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macosx_11_0_universal2
@@ -317,6 +322,7 @@ jobs:
 
   assemble:
     name: Assemble
+    if: github.event_name == 'push'
     needs: [test, npm, build, wheel, universal]
     runs-on: ubuntu-26.04
     timeout-minutes: 15

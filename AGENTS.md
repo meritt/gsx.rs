@@ -56,7 +56,7 @@ zizmor --offline .github/workflows
 shellcheck .github/ci/*.sh
 ```
 
-[CI](.github/workflows/ci.yml) runs every job on each PR and on each main push that changes more than `docs/` and Markdown files. A job blocks only when the commit alone determines its result. Checks that depend on time or chance, fuzzing and the advisory audit, run in [Weekly](.github/workflows/weekly.yml).
+[CI](.github/workflows/ci.yml) runs on each PR and on each main push that changes more than `docs/` and Markdown files. Only main pushes upload packages and run `Assemble`. A job blocks only when the commit alone determines its result. Checks that depend on time or chance, fuzzing and the advisory audit, run in [Weekly](.github/workflows/weekly.yml).
 
 Keep CI within 10 minutes, including queues. Job timeouts stop hung jobs and are not the budget.
 
@@ -145,10 +145,11 @@ git push origin vX.Y.Z
 
 The [Release workflow](.github/workflows/release.yml) publishes the `release-set` built by main CI, verifies the immutable GitHub release and ships the npm package to GitHub Packages. It stops before publication if CI has not succeeded on main for the commit, or if the version, the checksums or the Swift pin differ. After a failure, use **Re-run failed jobs**. Before publication an administrator can move the tag to a corrected commit after deleting the draft release. Publication fixes the tag permanently.
 
-After the workflow succeeds, publish to npm, PyPI and crates.io:
+After the workflow succeeds, publish to npm, PyPI and crates.io. Continue only if every checksum matches:
 
 ```bash
-gh release download vX.Y.Z --repo meritt/gsx.rs --pattern 'gsx-*' --dir /tmp/gsx-vX.Y.Z
+gh release download vX.Y.Z --repo meritt/gsx.rs --dir /tmp/gsx-vX.Y.Z
+(cd /tmp/gsx-vX.Y.Z && shasum -a 256 --check --strict SHA256SUMS)
 
 pnpm publish /tmp/gsx-vX.Y.Z/gsx-vX.Y.Z-npm.tgz --access public --no-git-checks
 uv publish /tmp/gsx-vX.Y.Z/*.whl
