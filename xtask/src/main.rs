@@ -183,6 +183,7 @@ fn stage_wasm(dist: &Path, bindgen_out: &Path) -> Result {
     write(&dist.join("gsx.js"), &text)?;
     copy(&root.join("packages/npm/src/gsx.d.ts"), &dist.join("gsx.d.ts"))?;
     copy(&root.join("schema/gsx-1.schema.json"), &dist.join("gsx-1.schema.json"))?;
+    copy(&root.join("packages/npm/readme.md"), &dist.join("README.md"))?;
     copy(&manifest, &dist.join("package.json"))?;
     package_inventory("stage", "npm", dist, &version, "")
 }

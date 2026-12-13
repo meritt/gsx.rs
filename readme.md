@@ -2,6 +2,8 @@
 
 The `gsx/1` markup for posts and messages. One Rust core parses, serializes and projects documents onto publishing targets, fits their fields to configured limits and reports transformations. Bindings expose the same results in JavaScript, Swift and Python.
 
+Upgrade to the latest stable release line to receive fixes. We do not backport fixes to older lines.
+
 ## Installation
 
 | Package | Command |

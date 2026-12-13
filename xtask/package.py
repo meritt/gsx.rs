@@ -123,19 +123,26 @@ def project_fields():
     return dict(re.findall(r'^([a-z-]+) = "([^"\n]+)"$', manifest, re.MULTILINE))
 
 
-def wheel_headers(version, platform, licenses):
+def wheel_metadata(version, platform, licenses):
     fields = project_fields()
     require(fields["version"] == version, f"wheel version {fields['version']} differs from Cargo.toml {version}")
     metadata = [
         ("Metadata-Version", "2.4"), ("Name", fields["name"]), ("Version", version), ("Summary", fields["description"]),
         ("Requires-Python", fields["requires-python"]), ("License-Expression", fields["license"]),
         *(("License-File", name) for name in licenses), ("Project-URL", "Repository, https://github.com/meritt/gsx.rs"),
+        ("Project-URL", f"Documentation, https://github.com/meritt/gsx.rs/blob/v{version}/docs/decisions/bindings.md"),
+        ("Description-Content-Type", "text/markdown"),
     ]
     wheel = [
         ("Wheel-Version", "1.0"), ("Generator", "gsx-xtask"), ("Root-Is-Purelib", "false"),
         ("Tag", f"py3-none-{platform}"),
     ]
-    return {"METADATA": metadata, "WHEEL": wheel}
+    description = (ROOT / "packages/python" / fields["readme"]).read_text(encoding="utf-8")
+
+    def headers(fields):
+        return "".join(f"{key}: {value}\n" for key, value in fields)
+
+    return {"METADATA": headers(metadata) + "\n" + description, "WHEEL": headers(wheel)}
 
 
 def stage(product, tree, version, platform):
@@ -146,8 +153,8 @@ def stage(product, tree, version, platform):
         dest.write_bytes(data)
     if product == "python":
         info = tree / f"gsx-{version}.dist-info"
-        for name, fields in wheel_headers(version, platform, licenses).items():
-            (info / name).write_text("".join(f"{key}: {value}\n" for key, value in fields), encoding="utf-8")
+        for name, text in wheel_metadata(version, platform, licenses).items():
+            (info / name).write_text(text, encoding="utf-8")
         module = tree / "gsx/__init__.py"
         source = module.read_text(encoding="utf-8")
         require(source.count('"@VERSION@"') == 1, "gsx/__init__.py needs one version marker")
