@@ -26,12 +26,26 @@ fn placed(document: &Document) -> Vec<Media<'_>> {
 
 pub fn canonical(document: &Document) -> Option<String> {
     let mut serializer = Serializer { document, out: String::new(), frames: vec![], trailing: false };
-    serializer.blocks(document.children());
-    if !serializer.trailing {
-        serializer.out.pop();
+    if let [node] = document.children()
+        && node.kind == Kind::Paragraph
+        && !node.children.is_empty()
+    {
+        let (content, _) = serializer.inline(&node.children, Context::Line);
+        if verified(document, &content) {
+            return Some(content);
+        }
+        serializer.out = serializer.original(node);
+    } else {
+        serializer.blocks(document.children());
+        if !serializer.trailing {
+            serializer.out.pop();
+        }
     }
-    let reparsed = parse(&serializer.out, &placed(document)).ok()?;
-    same(document.children(), reparsed.children()).then_some(serializer.out)
+    verified(document, &serializer.out).then_some(serializer.out)
+}
+
+fn verified(document: &Document, content: &str) -> bool {
+    parse(content, &placed(document)).is_ok_and(|reparsed| same(document.children(), reparsed.children()))
 }
 
 struct Frame {
@@ -267,7 +281,7 @@ impl Serializer<'_> {
     }
 
     fn literal(&self, node: &Node) -> String {
-        self.document.source(node.range).replace("\r\n", "\n").replace('\r', "\n")
+        self.document.normalized(node.range).to_owned()
     }
 
     fn checked(&self, node: &Node) -> (String, Vec<usize>, bool) {
@@ -280,12 +294,16 @@ impl Serializer<'_> {
         if same {
             return (content, raw, true);
         }
-        let start = node.children.first().map_or(node.range.start, |first| first.range.start);
-        let end = node.children.last().map_or(node.range.end, |last| last.range.end);
-        let source = self.document.source(Range { start, end });
-        let source = source.strip_prefix([' ', '\t']).unwrap_or(source).replace("\r\n", "\n").replace('\r', "\n");
+        let source = self.original(node);
         let raw = source.match_indices('\n').map(|(at, _)| at + 1).collect();
         (source, raw, false)
+    }
+
+    fn original(&self, node: &Node) -> String {
+        let start = node.children.first().map_or(node.range.start, |first| first.range.start);
+        let end = node.children.last().map_or(node.range.end, |last| last.range.end);
+        let source = self.document.normalized(Range { start, end });
+        source.strip_prefix([' ', '\t']).unwrap_or(source).to_owned()
     }
 
     fn inline(&self, nodes: &[Node], context: Context) -> (String, Vec<usize>) {

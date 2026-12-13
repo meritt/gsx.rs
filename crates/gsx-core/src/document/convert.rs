@@ -1,6 +1,8 @@
+use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
+use crate::destination;
 use crate::document::tree::{self, Prefix, decode_string};
 use crate::document::{
     Code, Details, Diagnostic, Kind, Layout, MEDIA_GROUP_MAX, MEDIA_GROUP_MIN, MEDIA_ID_MAX_BYTES, Media, Node,
@@ -95,10 +97,19 @@ fn parse_media(raw: &str) -> Option<Kind> {
         "slideshow" => Layout::Slideshow,
         _ => return None,
     };
-    let ids: Vec<String> = ids.split(',').map(Into::into).collect();
-    if !(MEDIA_GROUP_MIN..=MEDIA_GROUP_MAX).contains(&ids.len()) || !ids.iter().all(|id| is_media_id(id)) {
+    let entries = ids.split(',');
+    let mut count = 0;
+    for id in entries.clone() {
+        if count == MEDIA_GROUP_MAX || !is_media_id(id) {
+            return None;
+        }
+        count += 1;
+    }
+    if count < MEDIA_GROUP_MIN {
         return None;
     }
+    let mut ids = Vec::with_capacity(count);
+    ids.extend(entries.map(String::from));
     Some(Kind::MediaGroup { ids, layout })
 }
 
@@ -151,7 +162,7 @@ fn resolve_media(root: &tree::Node, media: &[Media], context: &mut Context) {
     let covers: HashMap<&str, usize> =
         media.iter().enumerate().filter_map(|(at, item)| Some((item.cover?, at))).collect();
     let mut seen: HashSet<String> = HashSet::new();
-    let paired: Vec<(usize, usize)> = pair_html(&root.children, text)
+    let paired: Vec<(usize, usize)> = pair_html(&root.children, context)
         .into_iter()
         .filter(|&(child, end)| end > child.end)
         .map(|(child, end)| (child.end, end))
@@ -159,7 +170,8 @@ fn resolve_media(root: &tree::Node, media: &[Media], context: &mut Context) {
     let mut candidates = vec![];
     collect_candidates(root, bytes, bytes.len(), &mut candidates);
     crate::order::sort_by_key(&mut candidates, |candidate| candidate.start as u64);
-    let (mut line_start, mut scanned) = (0, 0);
+    let mut line_start = if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+    let mut scanned = 0;
     for candidate in candidates {
         let (start, end) = (candidate.start, candidate.end);
         let Some(parsed) = parse_media(&text[start..end]) else {
@@ -430,13 +442,13 @@ fn literal_value(context: &Context, start: usize, end: usize) -> String {
     unprefixed(context, start, end).split('\n').map(decode_string).collect::<Vec<_>>().join("\n")
 }
 
-fn unprefixed(context: &Context, start: usize, end: usize) -> String {
-    let mut joined = String::new();
+fn unprefixed<'a>(context: &Context<'a>, start: usize, end: usize) -> Cow<'a, str> {
+    let mut joined = Cow::Borrowed("");
     tree::unprefixed_parts(context.prefixes, start..end, |part, padding| {
         if let Some(padding) = padding {
-            joined.extend(std::iter::repeat_n(' ', padding));
+            joined.to_mut().extend(std::iter::repeat_n(' ', padding));
         } else {
-            joined.push_str(&context.text[part]);
+            joined += &context.text[part];
         }
     });
     joined
@@ -508,12 +520,6 @@ fn literalized<'n>(items: Vec<Item<'n>>, context: &Context) -> Vec<Item<'n>> {
     result
 }
 
-fn href(url: &str) -> Option<String> {
-    let parsed = url::Url::parse(url).ok()?;
-    (matches!(parsed.scheme(), "http" | "https") && parsed.username().is_empty() && parsed.password().is_none())
-        .then(|| parsed.into())
-}
-
 fn link_scheme(url: &str) -> Scheme {
     let bytes = url.as_bytes();
     match bytes.iter().position(|byte| *byte == b':') {
@@ -582,7 +588,7 @@ fn link_node(node: &tree::Node, context: &Context) -> Converted {
     let raw = &context.text[start..end];
     let Some(destination) = node.extra().source.as_deref() else {
         if let Some(inner) = raw.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')) {
-            let Some(url) = href(inner) else {
+            let Some(url) = destination::accepted(inner) else {
                 let scheme = if inner.contains(':') { link_scheme(inner) } else { Scheme::Unsupported };
                 context.diagnostic(Code::LinkLiteralized, Severity::Warning, Details::Scheme(scheme), start, end);
                 return Converted::One(context.literal(start, end, None), false);
@@ -596,7 +602,7 @@ fn link_node(node: &tree::Node, context: &Context) -> Converted {
             false,
         );
     };
-    let Some(url) = href(&node.extra().url) else {
+    let Some(url) = destination::accepted(&node.extra().url) else {
         let details = Details::Scheme(link_scheme(&node.extra().url));
         context.diagnostic(Code::LinkLiteralized, Severity::Warning, details, start, end);
         return Converted::One(context.literal(start, end, None), false);
@@ -639,7 +645,7 @@ fn convert_node(node: &tree::Node, end: usize, context: &Context) -> Converted {
         | T::TextDirective => return Converted::One(context.literal(start, end, None), false),
         T::Link => return link_node(node, context),
         T::Text => return Converted::Many(text_nodes(node.start, node.end, &node.value, context)),
-        T::Math => Kind::Math { value: unprefixed(context, start + 1, node.end - 1) },
+        T::Math => Kind::Math { value: unprefixed(context, start + 1, node.end - 1).into_owned() },
         T::InlineCode => Kind::InlineCode { value: node.value.replace('\n', " ") },
         T::Root | T::Paragraph => Kind::Paragraph,
         T::Heading => Kind::Heading { depth: node.depth },
@@ -664,63 +670,69 @@ fn convert_node(node: &tree::Node, end: usize, context: &Context) -> Converted {
     Converted::One(context.node(kind, start, end), node.is_parent())
 }
 
-fn html_tag(node: &tree::Node, text: &str, closing: bool) -> Option<String> {
+fn html_tag(node: &tree::Node, context: &Context) -> Option<(String, bool)> {
     if node.kind != tree::Kind::Html {
         return None;
     }
-    let inner = text[node.start..node.end].strip_prefix('<')?.strip_suffix('>')?;
-    let inner = if closing { inner.strip_prefix('/')?.trim_end() } else { inner };
-    let length = inner.find(|char: char| !(char.is_ascii_alphanumeric() || char == '-')).unwrap_or(inner.len());
-    let name = &inner[..length];
-    let ok = name.starts_with(|char: char| char.is_ascii_alphabetic())
-        && (if closing { length == inner.len() } else { !self_closing(&inner[length..]) });
-    ok.then(|| name.to_ascii_lowercase())
-}
-
-fn self_closing(attributes: &str) -> bool {
-    let bytes = attributes.trim_end().as_bytes();
-    let mut at = 0;
-    let mut value = false;
-    while at < bytes.len() {
-        match bytes[at] {
-            byte if byte.is_ascii_whitespace() => at += 1,
-            b'=' => {
-                value = true;
-                at += 1;
-            }
-            quote @ (b'"' | b'\'') if value => {
-                at += 1 + bytes[at + 1..].iter().position(|&byte| byte == quote).map_or(bytes.len(), |end| end + 1);
-                value = false;
-            }
-            _ if value => {
-                at += bytes[at..].iter().position(u8::is_ascii_whitespace).unwrap_or(bytes.len() - at);
-                value = false;
-            }
-            b'/' if at + 1 == bytes.len() => return true,
-            _ => {
-                at += 1;
-                while at < bytes.len() && !bytes[at].is_ascii_whitespace() && bytes[at] != b'=' {
-                    if bytes[at] == b'/' && at + 1 == bytes.len() {
-                        return true;
-                    }
-                    at += 1;
-                }
-            }
-        }
+    let tag = unprefixed(context, node.start, node.end);
+    let inner = tag.strip_prefix('<')?.strip_suffix('>')?;
+    let closing = inner.starts_with('/');
+    let inner = inner.strip_prefix('/').unwrap_or(inner);
+    if !inner.as_bytes().first()?.is_ascii_alphabetic() {
+        return None;
     }
-    false
+    let length = inner.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-').count();
+    let (name, tail) = inner.split_at(length);
+    let ok = if closing { tail.trim_ascii().is_empty() } else { opening_tag_tail(tail) };
+    ok.then(|| (name.to_ascii_lowercase(), closing))
 }
 
-fn pair_html<'n>(children: &'n [tree::Node], text: &str) -> Vec<(&'n tree::Node, usize)> {
+fn opening_tag_tail(attributes: &str) -> bool {
+    enum Part {
+        Between,
+        Name,
+        AfterName,
+        BeforeValue,
+        Unquoted,
+        Separator,
+    }
+    use Part::{AfterName, BeforeValue, Between, Name, Separator, Unquoted};
+
+    let mut part = Separator;
+    let mut bytes = attributes.bytes();
+    while let Some(byte) = bytes.next() {
+        part = match (part, byte) {
+            (Name | AfterName, b'=') => BeforeValue,
+            (Name | AfterName, b' ' | b'\t' | b'\n') => AfterName,
+            (BeforeValue, b' ' | b'\t' | b'\n') => BeforeValue,
+            (_, b' ' | b'\t' | b'\n') => Between,
+            (Name, b'-' | b'.') => Name,
+            (Between | Name | AfterName, b':' | b'_' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z') => Name,
+            (BeforeValue, b'"' | b'\'') => {
+                if !bytes.any(|b| b == byte) {
+                    return false;
+                }
+                Separator
+            }
+            (Unquoted, b'/') | (_, b'"' | b'\'' | b'<' | b'>' | b'=' | b'`') => return false,
+            (BeforeValue | Unquoted, _) => Unquoted,
+            _ => return false,
+        };
+    }
+    !matches!(part, BeforeValue)
+}
+
+fn pair_html<'n>(children: &'n [tree::Node], context: &Context) -> Vec<(&'n tree::Node, usize)> {
     if !children.iter().any(|child| child.kind == tree::Kind::Html) {
         return children.iter().map(|child| (child, child.end)).collect();
     }
     let mut nearest: HashMap<String, usize> = HashMap::new();
     let mut close = vec![None; children.len()];
     for (index, child) in children.iter().enumerate().rev() {
-        if let Some(name) = html_tag(child, text, true) {
+        let Some((name, closing)) = html_tag(child, context) else { continue };
+        if closing {
             nearest.insert(name, index);
-        } else if let Some(name) = html_tag(child, text, false) {
+        } else {
             close[index] = nearest.get(&name).copied();
         }
     }
@@ -798,7 +810,7 @@ fn convert_children(parent: &tree::Node, context: &Context) -> Vec<Node> {
             convert(Item::Node(child, child.end));
         }
     } else {
-        let items = pair_html(children, context.text).into_iter().map(|(child, end)| Item::Node(child, end)).collect();
+        let items = pair_html(children, context).into_iter().map(|(child, end)| Item::Node(child, end)).collect();
         for item in literalized(items, context) {
             convert(item);
         }

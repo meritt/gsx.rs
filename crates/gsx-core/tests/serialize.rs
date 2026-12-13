@@ -1,5 +1,7 @@
 mod support;
 
+use std::collections::HashSet;
+
 use gsx_core::document::{Code, Document, Kind, Media, Node, Provenance, parse};
 use gsx_core::serialize::{canonical, serialize};
 use proptest::prelude::*;
@@ -17,17 +19,15 @@ struct Case {
 fn corpus(file: &str) -> Vec<Case> {
     records(file)
         .iter()
-        .filter_map(|record| {
-            Some(Case {
-                id: record.get("id").str()?.into(),
-                markdown: record.get("markdown").str()?.into(),
-                media: record
-                    .get("media")
-                    .array()
-                    .iter()
-                    .map(|item| (item.get("id").str().unwrap().into(), item.get("cover").str().map(Into::into)))
-                    .collect(),
-            })
+        .map(|record| Case {
+            id: record.get("id").str().expect("corpus case id").into(),
+            markdown: record.get("markdown").str().expect("corpus case markdown").into(),
+            media: record
+                .get("media")
+                .array()
+                .iter()
+                .map(|item| (item.get("id").str().unwrap().into(), item.get("cover").str().map(Into::into)))
+                .collect(),
         })
         .collect()
 }
@@ -115,18 +115,23 @@ fn round_trip_document(
 }
 
 #[test]
-fn round_trips_every_accepted_corpus_document_canonically() {
-    let cases = cases();
-    let failures: Vec<String> = cases
+fn round_trips_corpus_documents_and_editor_prefixes() {
+    let documents = cases();
+    let editor = corpus("editor.jsonl");
+    let mut seen = HashSet::new();
+    let failures: Vec<String> = documents
         .iter()
         .filter(|case| !case.markdown.contains(LONE_SURROGATE))
-        .filter_map(|case| round_trip(case, true).err())
+        .map(|case| (case, true))
+        .chain(editor.iter().map(|case| (case, false)))
+        .filter(|(case, _)| seen.insert((&case.markdown, &case.media)))
+        .filter_map(|(case, require_canonical)| round_trip(case, require_canonical).err())
         .collect();
     assert!(
         failures.is_empty(),
         "{} of {} failed:\n{}",
         failures.len(),
-        cases.len(),
+        seen.len(),
         failures[..failures.len().min(25)].join("\n")
     );
 }
@@ -141,6 +146,16 @@ proptest! {
             prop_assert!(false, "{failure}");
         }
     }
+}
+
+#[test]
+fn round_trips_asterisk_before_table_with_indented_equals() {
+    let media = [Media { id: "a", cover: None }, Media { id: "b", cover: Some("c") }];
+    let document = parse("*| a | b |\n| --- | :-: |\n    ==", &media).unwrap();
+    let serialized = serialize(&document);
+    let reparsed = parse(&serialized, &media).unwrap();
+    assert_eq!(difference("", document.children(), reparsed.children()), None, "{serialized:?}");
+    assert_eq!(serialize(&reparsed), serialized);
 }
 
 #[test]
@@ -233,6 +248,7 @@ fn round_trips_gsx_constructs() {
 fn writes_canonical_markdown() {
     assert_eq!(canonically("Title\n=====\n\n* a\n* b\n\n+ c"), "# Title\n\n- a\n- b\n\n* c");
     assert_eq!(canonically("_a_ __b__ ***c***"), "*a* **b** ***c***");
+    assert_eq!(canonically("****foo*bar*b"), "****foo*bar*b");
     assert_eq!(canonically("3) x\n4) y"), "3. x\n4. y");
     assert_eq!(canonically("~~~js\n```\n~~~"), "````js\n```\n````");
     assert_eq!(canonically("a  \nb"), "a\\\nb");

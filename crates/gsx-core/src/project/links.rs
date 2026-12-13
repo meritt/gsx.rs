@@ -6,16 +6,8 @@ pub(super) mod unicode;
 
 use std::ops::Range;
 
+pub use crate::destination::accepted;
 use crate::measure::X_URL_WEIGHT;
-
-pub fn accepted(raw: &str) -> Option<String> {
-    let url = url::Url::parse(raw).ok()?;
-    (matches!(url.scheme(), "http" | "https")
-        && url.has_host()
-        && url.username().is_empty()
-        && url.password().is_none())
-    .then(|| url.into())
-}
 
 struct Units {
     units: Vec<u16>,

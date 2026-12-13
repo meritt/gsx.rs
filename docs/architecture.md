@@ -27,6 +27,7 @@ flowchart LR
 | `forms` | Plain text, entities, Markdown, HTML and blocks |
 | `targets` | Rules, form configuration and limits per target |
 | `wire` | JSON encoding shared by all bindings |
+| `destination` | HTTP(S) URL acceptance shared by document conversion and projection |
 
 Module paths are relative to [`crates/gsx-core/src`](../crates/gsx-core/src). Contract details live in [decisions/](decisions/readme.md).
 
