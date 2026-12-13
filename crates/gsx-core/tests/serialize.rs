@@ -171,13 +171,15 @@ fn serializes_bench_cases_at_both_scales() {
     }
 }
 
+const SECOND_PARAGRAPH: &str = "\n\na";
+
 #[test]
 #[ignore = "run cargo test-scaling"]
 fn timing_serializes_bench_cases() {
     let bench = Bench::load();
     let mut failures = vec![];
     for case in bench.cases.iter().filter(|case| case.group != "reject") {
-        let inputs = BENCH_SCALE_DIVISORS.map(|divisor| bench.markdown(case, divisor));
+        let inputs = BENCH_SCALE_DIVISORS.map(|divisor| bench.markdown(case, divisor) + SECOND_PARAGRAPH);
         let documents = inputs.each_ref().map(|markdown| {
             parse(markdown, &[]).unwrap_or_else(|error| panic!("{} ({} input bytes): {error}", case.id, markdown.len()))
         });
