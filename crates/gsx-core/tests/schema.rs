@@ -8,7 +8,7 @@ use std::thread;
 
 use gsx_core::wire;
 use serde_json::{Number, Value};
-use support::Json;
+use support::{Json, corpus_lines};
 use validator::{Schema, deep};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/corpus");
@@ -36,18 +36,30 @@ fn jsonl(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn expectations(schema: &Schema, file: &Path) -> (usize, Vec<String>) {
+fn expectations(schema: &Schema, file: &Path) -> (bool, Vec<String>) {
     let text = fs::read_to_string(file).unwrap();
+    let (header, _) = corpus_lines(file, &text);
+    let syntax = header.get("area").str() == Some("syntax");
     let mut failures = vec![];
-    let mut checked = 0;
+    let mut checked = false;
     for (index, line) in text.lines().enumerate().skip(1).filter(|(_, line)| !line.is_empty()) {
-        let expected = Json::parse(line).get("expected").clone();
-        if expected == Json::Null {
+        let Json::Object(case) = Json::parse(line) else {
+            failures.push(format!("{}:{} expected a case object", file.display(), index + 1));
             continue;
-        }
-        checked += 1;
-        if let Err(error) = schema.check(&value(&expected)) {
-            failures.push(format!("{}:{} {error}", file.display(), index + 1));
+        };
+        let Some(id) = case.get("id").and_then(Json::str) else {
+            failures.push(format!("{}:{} missing or invalid id", file.display(), index + 1));
+            continue;
+        };
+        let Some(expected) = case.get("expected") else {
+            if !syntax {
+                failures.push(format!("{}:{} {id} missing expected", file.display(), index + 1));
+            }
+            continue;
+        };
+        checked = true;
+        if let Err(error) = schema.check(&value(expected)) {
+            failures.push(format!("{}:{} {id} expected: {error}", file.display(), index + 1));
         }
     }
     (checked, failures)
@@ -59,21 +71,15 @@ fn corpus_expectations_match_the_schema() {
     let mut files = vec![];
     jsonl(Path::new(CORPUS), &mut files);
     files.sort();
-    let results: Vec<(usize, Vec<String>)> = thread::scope(|scope| {
+    let results: Vec<_> = thread::scope(|scope| {
         let schema = &schema;
         let workers: Vec<_> =
             files.iter().map(|file| scope.spawn(move || deep(|| expectations(schema, file)))).collect();
         workers.into_iter().map(|worker| worker.join().unwrap()).collect()
     });
-    let checked: usize = results.iter().map(|(checked, _)| checked).sum();
-    let failures: Vec<&String> = results.iter().flat_map(|(_, failures)| failures).collect();
-    assert!(checked > 0, "no corpus expectations under {CORPUS}");
-    assert!(
-        failures.is_empty(),
-        "{} of {checked} corpus expectations violate the schema:\n{}",
-        failures.len(),
-        failures.iter().take(20).map(|failure| failure.as_str()).collect::<Vec<_>>().join("\n")
-    );
+    let failures: Vec<_> = results.iter().flat_map(|(_, failures)| failures).take(20).map(String::as_str).collect();
+    assert!(failures.is_empty(), "invalid corpus expectations:\n{}", failures.join("\n"));
+    assert!(results.iter().any(|(checked, _)| *checked), "no corpus expectations under {CORPUS}");
 }
 
 #[test]

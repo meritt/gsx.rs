@@ -1,22 +1,24 @@
 mod change;
 mod entities;
-mod facts;
+pub(crate) mod facts;
 mod fit;
 mod layout;
 pub mod links;
+mod location;
 mod markup;
 mod media;
 pub mod nfc;
 mod outline;
 mod table;
 mod thread;
+mod title;
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::Range as Span;
 
-use crate::document::{DecodedOffsets, Document, Kind, Node, OriginKind, Provenance, Range, SourceMap, TimeFormat};
+use crate::document::{Document, Kind, Node, OriginKind, Provenance, Range, TimeFormat};
 use crate::measure::{self, Fact};
 
 pub use crate::measure::{MediaKind, Placement, Unit};
@@ -36,8 +38,10 @@ pub use table::{
 };
 
 use layout::{Origin, Styled};
+use location::Locator;
 use media::Anchor;
 use outline::{Cut, Outline};
+use title::TitleLine;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
@@ -135,7 +139,7 @@ pub struct Context<'a> {
     open: Vec<Style>,
     allowed: bool,
     items: Option<&'a [MediaFact<'a>]>,
-    positions: OnceCell<HashMap<&'a str, usize>>,
+    positions: OnceCell<media::Positions<'a>>,
     anchors: Vec<Anchor>,
     alts: Vec<(usize, Option<String>)>,
     urls: Vec<String>,
@@ -143,6 +147,7 @@ pub struct Context<'a> {
     uncapped: bool,
     thread: bool,
     origins: bool,
+    selecting_title: bool,
 }
 
 impl<'a> Context<'a> {
@@ -150,12 +155,8 @@ impl<'a> Context<'a> {
         self.items.unwrap_or_default()
     }
 
-    fn positions(&self) -> &HashMap<&'a str, usize> {
-        self.positions.get_or_init(|| media::positions(self.items.unwrap_or_default()))
-    }
-
     pub fn position(&self, id: &str) -> Option<usize> {
-        self.positions().get(id).copied()
+        self.positions.get_or_init(|| media::Positions::new(self.items.unwrap_or_default())).get(id)
     }
 
     pub fn admit(&mut self, href: &str) -> bool {
@@ -191,7 +192,15 @@ impl<'a> Context<'a> {
 
     pub fn break_before(&mut self, after: Option<u32>, node: &Node) {
         let gap = self.gap(after, node, node.gap_before.unwrap_or(1));
+        self.line_break(after.unwrap_or(node.range.start), node.range.start, gap);
+    }
+
+    pub(crate) fn line_break(&mut self, start: u32, end: u32, gap: u32) {
+        let mark = self.writer.mark();
         self.writer.newlines(gap);
+        if self.selecting_title {
+            self.writer.origin(mark, Range { start, end }, OriginKind::Atomic, false);
+        }
     }
 
     pub fn anchor(&mut self, node: Option<&Node>) {
@@ -203,11 +212,11 @@ impl<'a> Context<'a> {
     }
 
     fn open_form(&self) -> Option<&'static EntityForm> {
-        self.target.form.entities().filter(|form| self.allowed || !form.gated)
+        self.target.form.open_entities(self.allowed)
     }
 
     pub fn native(&self, feature: Feature) -> Option<Style> {
-        self.open_form().and_then(|form| form.style(feature))
+        self.target.form.native_style(self.allowed, feature)
     }
 
     pub fn time_format(&self, format: Option<TimeFormat>) -> Option<&'static str> {
@@ -279,7 +288,7 @@ impl<'a> Context<'a> {
     pub fn report_media(&mut self, node: &Node) {
         self.anchor(Some(node));
         let ids = node.media_ids().unwrap_or_default();
-        let listed = |id: &String| self.items.is_none() || self.positions().contains_key(id.as_str());
+        let listed = |id: &String| self.items.is_none() || self.position(id).is_some();
         let (some_listed, some_missing) = (ids.iter().any(listed), !ids.iter().all(listed));
         if some_missing {
             self.report_when(Feature::Media, Some(node.range), Some(When::Missing));
@@ -297,6 +306,10 @@ impl<'a> Context<'a> {
         self.changes.push(change);
     }
 
+    pub(crate) fn pending_changes(&mut self) -> &mut [Change] {
+        &mut self.changes
+    }
+
     pub fn class(&self, feature: Feature) -> Class {
         self.target.class(feature)
     }
@@ -309,7 +322,7 @@ impl<'a> Context<'a> {
         self.writer.source(range);
         let start = self.writer.mark();
         self.writer.link(href);
-        if self.origins && fragment_spoilers(self.target) {
+        if self.thread || (self.origins && fragment_spoilers(self.target)) {
             self.writer.origin(start, range, OriginKind::LinkDestination, false);
         }
     }
@@ -333,6 +346,17 @@ impl<'a> Context<'a> {
         if self.thread {
             self.writer.origin(mark, range, OriginKind::Atomic, false);
         }
+    }
+
+    pub(crate) fn finish_title_node(&mut self, mark: usize, node: &Node) {
+        if self.selecting_title {
+            self.writer.origin(mark, node.range, OriginKind::Unknown, false);
+        }
+    }
+
+    pub(crate) fn stop_before(&mut self, node: &Node) -> bool {
+        self.done = self.done || self.cut_at(node).is_some_and(Cut::before);
+        self.done
     }
 
     pub fn done(&self) -> bool {
@@ -387,7 +411,7 @@ impl<'a> Context<'a> {
     }
 
     pub(crate) fn cut_at(&self, node: &Node) -> Option<&'a Cut<'a>> {
-        self.cut.filter(|cut| cut.leaf.node.is_some_and(|leaf| std::ptr::eq(leaf, node)))
+        self.cut.filter(|cut| cut.node.is_some_and(|leaf| std::ptr::eq(leaf, node)))
     }
 
     fn push_suffix(&mut self, suffix: &str) {
@@ -404,7 +428,7 @@ impl<'a> Context<'a> {
     }
 
     pub fn contains_cut(&self, node: &Node) -> bool {
-        self.cut.and_then(|cut| cut.leaf.node).is_some_and(|leaf| contains(node, leaf))
+        self.cut.and_then(|cut| cut.node).is_some_and(|leaf| contains(node, leaf))
     }
 }
 
@@ -473,6 +497,21 @@ impl<'a> Fragment<'a> {
 }
 
 impl Rendered {
+    fn retains_link(&self, form: Form, range: Range) -> bool {
+        if matches!(form, Form::Html(_)) {
+            return self.anchors.iter().any(|anchor| anchor.node == Some(range));
+        }
+        if let Some(link) = self.changes.iter().find(|c| c.feature == Feature::Link && c.range == Some(range)) {
+            return matches!(link.class, Class::TextualFallback | Class::Approximated);
+        }
+        let Form::Entities(form) = form else { return true };
+        self.styled
+            .iter()
+            .filter(|e| !e.decoration)
+            .take(form.cap.unwrap_or(usize::MAX))
+            .any(|e| e.source == Some((Feature::Link, Some(range))))
+    }
+
     fn text(text: String) -> Self {
         Rendered {
             text,
@@ -486,17 +525,6 @@ impl Rendered {
             groups: vec![],
             uncapped: false,
         }
-    }
-
-    fn unprefixed(&self) -> String {
-        let mut out = String::with_capacity(self.text.len());
-        let mut cursor = 0;
-        for prefix in &self.prefixes {
-            out.push_str(&self.text[cursor..prefix.start]);
-            cursor = prefix.end;
-        }
-        out.push_str(&self.text[cursor..]);
-        out
     }
 
     fn fragment(&self, span: Span<usize>) -> Fragment<'_> {
@@ -526,8 +554,20 @@ fn render(
     spent: Spent,
     cut: Option<&Cut>,
     thread: bool,
-    draw: impl FnOnce(&mut Context),
+    draw: &dyn Fn(&mut Context),
 ) -> Rendered {
+    render_replaced(target, facts, field, spent, cut, thread, draw).0
+}
+
+fn render_replaced(
+    target: &'static Target,
+    facts: &Facts,
+    field: FieldName,
+    spent: Spent,
+    cut: Option<&Cut>,
+    thread: bool,
+    draw: &dyn Fn(&mut Context),
+) -> (Rendered, Vec<(Range, usize)>) {
     let url_cap = target.form.entities().and_then(|form| form.links);
     let target_url = facts.target_url.filter(|_| url_cap.is_some() && target.handles(Feature::TargetUrl));
     let mut context = Context {
@@ -549,15 +589,19 @@ fn render(
         uncapped: false,
         thread,
         origins: thread,
+        selecting_title: false,
     };
     draw(&mut context);
+    let selecting_title = context.selecting_title;
     let mut written = std::mem::replace(&mut context.writer, Writer::new(Escape::None)).finish();
-    let kept = written.trim_lines();
+    let kept = if selecting_title { 0..written.text.len() } else { written.trim_lines() };
     for anchor in &mut context.anchors {
         anchor.at = anchor.at.clamp(kept.start, kept.end) - kept.start;
     }
-    for &range in &written.replaced {
-        context.report(Feature::AngleBrackets, range);
+    if !selecting_title {
+        for &(range, _) in &written.replaced {
+            context.changes.push(target.change(Feature::AngleBrackets, None, field, Some(range)));
+        }
     }
     let styled = target.form.entities().map_or_else(Vec::new, |form| entities::finish(form, &mut written));
     let mut anchors = context.anchors;
@@ -590,8 +634,10 @@ fn render(
         groups,
         uncapped: context.uncapped,
     };
-    cap_markers(target, &resolved(facts), field, spent, &mut rendered);
-    rendered
+    if !selecting_title {
+        cap_markers(target, &resolved(facts), field, spent, &mut rendered);
+    }
+    (rendered, written.replaced)
 }
 
 fn cap_rendered(document: &Document, target: &Target, field: FieldName, rendered: &mut Rendered) {
@@ -622,22 +668,15 @@ fn cap_markers(
         let Some(dropped) = markers.get(kept..).filter(|dropped| !dropped.is_empty()) else {
             continue;
         };
-        rendered.text =
-            without_sigils(&rendered.text, dropped, &mut rendered.links, &mut rendered.groups, &mut rendered.origins);
-        rendered.prefixes.clear();
+        without_sigils(rendered, dropped);
         let value = u32::try_from(spent + markers.len()).unwrap_or(u32::MAX);
         let truncated = Some(Truncated { unit, maximum, value, exact: true });
         rendered.changes.push(Change { truncated, ..target.change(feature, None, field, None) });
     }
 }
 
-fn without_sigils(
-    text: &str,
-    sigils: &[usize],
-    links: &mut [Span<usize>],
-    groups: &mut [Span<usize>],
-    origins: &mut [Origin],
-) -> String {
+fn without_sigils(rendered: &mut Rendered, sigils: &[usize]) {
+    let text = &rendered.text;
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
     for &at in sigils {
@@ -646,10 +685,14 @@ fn without_sigils(
     }
     out.push_str(&text[cursor..]);
     let shift = |offset: usize| offset - sigils.partition_point(|&at| at < offset);
-    for span in links.iter_mut().chain(groups.iter_mut()).chain(origins.iter_mut().map(|origin| &mut origin.rendered)) {
-        *span = shift(span.start)..shift(span.end);
+    rendered.text = out;
+    let adjust = |span: &mut Span<usize>| *span = shift(span.start)..shift(span.end);
+    rendered.links.iter_mut().for_each(adjust);
+    rendered.groups.iter_mut().for_each(adjust);
+    rendered.prefixes.iter_mut().for_each(adjust);
+    for origin in &mut rendered.origins {
+        adjust(&mut origin.rendered);
     }
-    out
 }
 
 fn nfc_offsets(text: &str, links: &[Span<usize>], offsets: &mut dyn Iterator<Item = &mut usize>) {
@@ -720,7 +763,13 @@ fn normalized(text: &str, links: &[Span<usize>]) -> (String, Vec<Span<usize>>) {
     (out, spans)
 }
 
-type Probe = (Rendered, Vec<u64>);
+struct Probe<'a> {
+    cut: Cut<'a>,
+    rendered: Rendered,
+    values: Vec<u64>,
+    fits: bool,
+}
+
 type Entities<'t> = (Cow<'t, str>, Vec<Span<usize>>, Vec<Span<usize>>, bool);
 
 fn within(limits: &[Bound], values: &[u64]) -> bool {
@@ -769,6 +818,7 @@ struct Request<'a, 'b> {
     facts: &'a Facts<'b>,
     options: &'a Options,
     spent: Spent,
+    warning: Option<(&'b str, u64)>,
 }
 
 fn story(target: &Target, facts: &Facts) -> bool {
@@ -797,9 +847,28 @@ impl Request<'_, '_> {
         self.measure_text(unit, rendered.content(), None)
     }
 
+    fn thread_warning(&self, limits: &[Bound]) -> Option<Self> {
+        let text = self.facts.spoiler_text?;
+        if !limits.iter().any(|limit| limit.unit == Unit::MastodonWeighted) {
+            return None;
+        }
+        let space = text.rfind(' ').filter(|&at| at > 0)?;
+        let prefix = Self { warning: Some((&text[..=space], 0)), ..*self };
+        let weight = prefix.measure(Unit::MastodonWeighted, &Rendered::text(String::new()));
+        Some(Self { warning: Some((&text[space..], weight - 1)), ..*self })
+    }
+
+    fn warning_weight(&self, unit: Unit) -> u64 {
+        match (unit, self.warning) {
+            (Unit::MastodonWeighted, Some((_, weight))) => weight,
+            _ => 0,
+        }
+    }
+
     fn entities<'t>(&self, unit: Unit, fragment: Fragment<'t>, maximum: Option<usize>) -> Entities<'t> {
         let mut text = self.target.form.visible(fragment.text);
         if let (Unit::MastodonWeighted, Some(spoiler)) = (unit, self.facts.spoiler_text) {
+            let spoiler = self.warning.map_or(spoiler, |(tail, _)| tail);
             text = Cow::Owned(format!("{spoiler}{text}"));
         }
         let (urls, elided, whole) = match unit {
@@ -822,7 +891,9 @@ impl Request<'_, '_> {
         let resolved = self.resolved();
         let facts = measure::Facts { urls: &urls, elided: &elided, resolved: &resolved };
         let earlier = MARKERS.into_iter().zip(self.spent).find(|((marker, _), _)| *marker == unit);
-        measure::full_count(unit, &text, &facts) + earlier.map_or(0, |(_, spent)| spent as u64)
+        measure::full_count(unit, &text, &facts)
+            + self.warning_weight(unit)
+            + earlier.map_or(0, |(_, spent)| spent as u64)
     }
 
     fn change(&self, feature: Feature, range: Option<Range>, when: Option<When>) -> Change {
@@ -883,8 +954,9 @@ impl Request<'_, '_> {
         let mut admitted = vec![Some(true); ends.len()];
         for &limit in limits {
             let Some(maximum) = limit.cap() else { continue };
+            let warning = self.warning_weight(limit.unit);
             for (admitted, value) in admitted.iter_mut().zip(self.prefixes(limit, fragment, ends)) {
-                *admitted = match (*admitted, value.map(|value| value <= maximum as u64)) {
+                *admitted = match (*admitted, value.map(|value| value + warning <= maximum as u64)) {
                     (Some(false), _) | (_, Some(false)) => Some(false),
                     (Some(true), Some(true)) => Some(true),
                     _ => None,
@@ -930,7 +1002,7 @@ impl Request<'_, '_> {
 
     fn fit<'o>(
         &self,
-        outline: &dyn Fn() -> Outline<'o>,
+        outline: &dyn Fn(&[Change]) -> Outline<'o>,
         bounded: bool,
         draw: &dyn Fn(Option<&Cut>) -> Rendered,
     ) -> Fitted {
@@ -940,7 +1012,7 @@ impl Request<'_, '_> {
     fn fit_from<'o>(
         &self,
         full: Rendered,
-        outline: &dyn Fn() -> Outline<'o>,
+        outline: &dyn Fn(&[Change]) -> Outline<'o>,
         bounded: bool,
         draw: &dyn Fn(Option<&Cut>) -> Rendered,
     ) -> Fitted {
@@ -956,7 +1028,7 @@ impl Request<'_, '_> {
     fn outcome<'o>(
         &self,
         full: Rendered,
-        make_outline: &dyn Fn() -> Outline<'o>,
+        make_outline: &dyn Fn(&[Change]) -> Outline<'o>,
         bounded: bool,
         draw: &dyn Fn(Option<&Cut>) -> Rendered,
     ) -> Outcome {
@@ -972,26 +1044,39 @@ impl Request<'_, '_> {
             .filter_map(|(limit, value)| limit.cap().map(|maximum| (limit, value, maximum)))
             .reduce(|worst, item| if load(item.1, item.2) > load(worst.1, worst.2) { item } else { worst })
             .expect("an overflowing field has a limited measurement");
-        let probe = |cut: &Cut| {
-            let rendered = draw(Some(cut));
-            let values = self.bounded(&limits, &rendered);
-            (rendered, values)
+        let probe = |outline: &Outline<'o>, mut cut: Cut<'o>| {
+            let mut original = true;
+            loop {
+                let rendered = draw(Some(&cut));
+                let values = self.bounded(&limits, &rendered);
+                let fits = fits(&values);
+                if !original || !fits || !outline.repair(&mut cut, self.spec.truncation, true) {
+                    return Probe { cut, rendered, values, fits };
+                }
+                original = false;
+            }
         };
-        let mut outline = make_outline();
+        let mut outline = make_outline(&full.changes);
         let mode = self.options.search.unwrap_or(self.target.search);
-        let (cut, (rendered, mut fitted)) = 'search: {
+        let Probe { cut, rendered, values: mut fitted, .. } = 'search: {
             if mode == Search::Monotone
                 && value.saturating_sub(maximum as u64) == 1
-                && let Some(tail) = outline.index_tail()
+                && let Some((tail, minimum)) = outline.index_tail()
             {
                 for keep in tail.rev() {
                     let cut = outline.cut(keep, self.spec.truncation);
-                    let candidate = probe(&cut);
-                    if fits(&candidate.1) {
-                        break 'search (cut, candidate);
+                    if cut.kept < minimum {
+                        break;
+                    }
+                    let candidate = probe(&outline, cut);
+                    if candidate.cut.kept < minimum {
+                        break;
+                    }
+                    if candidate.fits {
+                        break 'search candidate;
                     }
                 }
-                outline = make_outline();
+                outline.restart();
             }
             if outline.is_empty() {
                 return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
@@ -1006,42 +1091,35 @@ impl Request<'_, '_> {
                     .filter_map(|(limit, &value)| limit.cap().map(|maximum| load(value, maximum)))
                     .fold(0.0, f64::max)
             };
-            let mut probes: HashMap<(u32, usize), (bool, f64)> = HashMap::new();
-            let mut best: Option<(usize, (u32, usize), Probe)> = None;
+            let mut probed: Vec<(_, (bool, f64))> = vec![];
+            let mut best = None;
             let start = bound.map(|upper| outline.share(1.0 / load_values(&values), upper));
-            let keep = fit::search(
-                mode,
-                upper,
-                start,
-                |keep| outline.clean(keep),
-                |keep| {
-                    let cut = outline.cut(keep, self.spec.truncation);
-                    *probes.entry(cut.key()).or_insert_with(|| {
-                        let (rendered, values) = probe(&cut);
-                        let (fit, load) = (fits(&values), load_values(&values));
-                        if fit && best.as_ref().is_none_or(|(kept, ..)| keep > *kept) {
-                            best = Some((keep, cut.key(), (rendered, values)));
-                        }
-                        (fit, load)
-                    })
-                },
-            );
-            let Some(keep) = keep else {
+            fit::search(mode, upper, start, &outline, |keep| {
+                let cut = outline.cut(keep, self.spec.truncation);
+                let key = cut.key();
+                if let Some(&(_, result)) = probed.iter().find(|&&(site, _)| site == key) {
+                    return result;
+                }
+                let candidate = probe(&outline, cut);
+                let result = (candidate.fits, load_values(&candidate.values));
+                if candidate.fits {
+                    probed.retain(|&(_, (fits, _))| !fits);
+                    best = Some(candidate);
+                }
+                probed.push((key, result));
+                result
+            });
+            let Some(candidate) = best else {
                 return Outcome::Overflow(Fitted { rendered: full, measurements: self.measurements(&limits, &values) });
             };
-            let cut = outline.cut(keep, self.spec.truncation);
-            let chosen = match best {
-                Some((_, key, probe)) if key == cut.key() => probe,
-                _ => probe(&cut),
-            };
-            (cut, chosen)
+            candidate
         };
         for (limit, value) in limits.iter().zip(&mut fitted) {
             if !limit.binds() {
                 *value = self.measure(limit.unit, &rendered);
             }
         }
-        let (range, exact) = cut.dropped(outline.end());
+        let (range, exact) = outline.dropped(&cut, &rendered, self.target.form);
         let mut change = self.change(Feature::Text, Some(range), None);
         change.truncated = Some(Truncated {
             unit: worst.unit,
@@ -1057,7 +1135,7 @@ impl Request<'_, '_> {
         outline: &dyn Fn() -> Outline<'o>,
         draw: &dyn Fn(Option<&Cut>) -> Rendered,
     ) -> Option<(Fitted, Option<Change>)> {
-        match self.outcome(draw(None), outline, true, draw) {
+        match self.outcome(draw(None), &|_| outline(), true, draw) {
             Outcome::Whole(fitted) => Some((fitted, None)),
             Outcome::Cut(fitted, change) => Some((fitted, Some(change))),
             Outcome::Overflow(_) => None,
@@ -1086,35 +1164,26 @@ fn appended(target: &Target, mut rendered: Rendered, url: Option<&str>) -> Rende
     rendered
 }
 
-fn without_first_line_offset(text: &str) -> usize {
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        at += line.len();
-        if !line.trim().is_empty() {
-            let trimmed = text[at..].trim_start();
-            return text.len() - trimmed.len();
-        }
-    }
-    text.len()
-}
-
-fn first_line(text: &str) -> String {
-    single_line(text.split('\n').find(|line| !line.trim().is_empty()).unwrap_or(""))
+#[derive(Clone, Copy, Default)]
+struct BodyStart {
+    rendered: usize,
+    source: u32,
+    leaf: Option<(Range, usize)>,
 }
 
 pub fn shortened(text: &str, fits: impl Fn(&str) -> bool) -> String {
-    let outline = Outline::of_text(text);
+    let outline = Outline::of_text(text, None);
     let units = outline.units();
     if units == 0 {
         return ELLIPSIS.to_owned();
     }
     let (mut low, mut high) = (0, units - 1);
-    let mut kept = ELLIPSIS.to_owned();
+    let mut kept = None;
     while low <= high {
         let keep = low + (high - low) / 2;
-        let candidate = outline.cut(keep, Truncation::Ellipsis).replacement;
-        if fits(&candidate) {
-            kept = candidate;
+        let candidate = outline.cut(keep, Truncation::Ellipsis);
+        if fits(&candidate.replacement) {
+            kept = Some(candidate);
             low = keep + 1;
         } else if keep == 0 {
             break;
@@ -1122,7 +1191,25 @@ pub fn shortened(text: &str, fits: impl Fn(&str) -> bool) -> String {
             high = keep - 1;
         }
     }
-    kept
+    kept.map_or_else(
+        || ELLIPSIS.to_owned(),
+        |mut cut| {
+            outline.repair(&mut cut, Truncation::Ellipsis, false);
+            cut.replacement
+        },
+    )
+}
+
+fn merge_spans(mut spans: Vec<Span<usize>>, join_adjacent: bool) -> Vec<Span<usize>> {
+    crate::order::sort_by_key(&mut spans, |span| span.start as u64);
+    spans.dedup_by(|next, previous| {
+        if next.start > previous.end || (!join_adjacent && next.start == previous.end) {
+            return false;
+        }
+        previous.end = previous.end.max(next.end);
+        true
+    });
+    spans
 }
 
 fn utf16_ranges(text: &str, spans: &[Span<usize>]) -> Vec<Range> {
@@ -1153,7 +1240,16 @@ pub fn project(document: &Document, target: &'static Target, facts: &Facts) -> P
     project_with(document, target, facts, &Options::default())
 }
 
+pub fn project_checked(document: &Document, target: &'static Target, facts: &Facts) -> Result<Projection, String> {
+    if let Some(error) = facts::refused(facts) {
+        return Err(error);
+    }
+    Ok(project(document, target, facts))
+}
+
 pub fn project_with(document: &Document, target: &'static Target, facts: &Facts, options: &Options) -> Projection {
+    let selection = facts.items.and_then(media::selection);
+    let facts = &Facts { items: selection.as_deref().or(facts.items), ..*facts };
     let children = document.children();
     let title = target.fields(facts).find_map(|spec| match spec.source {
         Source::Title { fact } => Some((spec, fact)),
@@ -1165,7 +1261,7 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
         .filter(|node| title.is_some() && explicit.is_none() && matches!(node.kind, Kind::Heading { .. }));
     let body = if leading.is_some() { &children[1..] } else { children };
     let draw_heading = |heading: &Node, field, spent, cut: Option<&Cut>| {
-        let mut rendered = render(target, facts, field, spent, cut, false, |context| {
+        let mut rendered = render(target, facts, field, spent, cut, false, &|context| {
             context.report_when(Feature::Heading, Some(heading.range), Some(When::TitleSource));
             (target.renderer.inline)(context, &heading.children);
         });
@@ -1175,65 +1271,18 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
         rendered
     };
     let titled = leading.filter(|heading| !draw_heading(heading, FieldName::Title, [0; 2], None).text.is_empty());
-    let (mut title_line, removed) = if let Some((spec, _)) = title.filter(|_| titled.is_none() && explicit.is_none()) {
-        let request = Request { target, spec, facts, options, spent: [0; 2] };
-        let blocks = render(target, facts, spec.name, [0; 2], None, false, |context| {
-            (target.renderer.blocks)(context, body);
-        });
-        let line = Rendered::text(first_line(&blocks.unprefixed()));
-        let fits = request.fits(&line);
-        (line.text, fits)
+    let (mut line, removed) = if let Some((spec, _)) = title.filter(|_| titled.is_none() && explicit.is_none()) {
+        let request = Request { target, spec, facts, options, spent: [0; 2], warning: None };
+        TitleLine::select(&request, document, body)
     } else {
-        (String::new(), false)
+        (TitleLine::default(), false)
     };
+    let body_start = if removed { line.body } else { BodyStart::default() };
     let draw_body = |field, spent, cut: Option<&Cut>, origins| {
-        let spent = if removed { [0; 2] } else { spent };
-        let mut rendered = render(target, facts, field, spent, cut, origins, |context| {
-            context.origins |= removed;
+        render(target, facts, field, spent, cut, origins, &|context| {
+            context.writer.start_body(body_start.rendered);
             (target.renderer.blocks)(context, body);
-        });
-        if removed {
-            let drop = without_first_line_offset(&rendered.text);
-            let kept_start = rendered
-                .origins
-                .iter()
-                .find(|origin| origin.rendered.end > drop)
-                .map_or(u32::MAX, |origin| origin.source.start);
-            let title_end = rendered
-                .origins
-                .iter()
-                .take_while(|origin| origin.rendered.start < drop)
-                .last()
-                .and_then(|origin| {
-                    body.iter()
-                        .find(|node| node.range.start <= origin.source.start && origin.source.end <= node.range.end)
-                })
-                .map_or(u32::MAX, |node| node.range.end);
-            let boundary = kept_start.min(title_end);
-            for change in &mut rendered.changes {
-                if change.feature != Feature::Media && change.range.is_some_and(|range| range.end <= boundary) {
-                    change.field = FieldName::Title;
-                }
-            }
-            rendered.text.drain(..drop);
-            let shift = |span: &mut Span<usize>| {
-                if span.start >= drop {
-                    span.start -= drop;
-                    span.end -= drop;
-                    true
-                } else {
-                    false
-                }
-            };
-            rendered.links.retain_mut(shift);
-            rendered.styled.clear();
-            if origins {
-                rendered.origins.retain_mut(|origin| shift(&mut origin.rendered));
-            } else {
-                rendered.origins.clear();
-            }
-        }
-        rendered
+        })
     };
 
     let target_url = facts.target_url.filter(|_| target.handles(Feature::TargetUrl)).map(links::accepted);
@@ -1245,13 +1294,18 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
     let mut blocks = vec![];
     let mut items = vec![];
     let mut alts = vec![];
-    let mut derived = false;
+    let mut body_field = None;
     let mut threaded = None;
     let mut spent: Spent = [0; 2];
     for spec in target.fields(facts) {
-        let request = Request { target, spec, facts, options, spent };
+        let request = Request { target, spec, facts, options, spent, warning: None };
         let fitted = match (spec.source, explicit, titled) {
             (Source::Body, ..) => {
+                let derived = body_field.is_some();
+                body_field.get_or_insert(spec.name);
+                if !derived && selection.is_some() {
+                    changes.push(request.change(Feature::Media, None, Some(When::Duplicate)));
+                }
                 if !derived && matches!(target_url, Some(None)) {
                     changes.push(request.change(Feature::TargetUrl, None, Some(When::Refused)));
                 }
@@ -1280,7 +1334,7 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
                         thread::split(&request, full, suffix, reserve_url).map(|thread| {
                             let post_spoilers = media::post_spoilers(target.spoilers, facts.items.unwrap_or_default());
                             let cap = target.form.entities().and_then(|form| form.cap);
-                            anchored(document, full, thread, cap, post_spoilers)
+                            location::anchored(document, full, thread, cap, post_spoilers)
                         })
                     }
                 });
@@ -1328,10 +1382,23 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
                         let whole = full.map_or_else(|| draw(None), |full| appended(target, full, suffix));
                         let mut fitted = request.fit_from(
                             whole,
-                            &|| Outline::of_nodes(document, body, target.form),
+                            &|changes| {
+                                Outline::of_body(
+                                    document,
+                                    body,
+                                    target.form,
+                                    facts.entities_allowed,
+                                    body_start,
+                                    changes,
+                                    document.end().offset,
+                                )
+                            },
                             !removed,
                             &draw,
                         );
+                        if removed {
+                            line.retain_changes(&mut fitted.rendered.changes, false);
+                        }
                         cap_rendered(document, target, spec.name, &mut fitted.rendered);
                         fitted
                     }
@@ -1345,29 +1412,22 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
                             && (change.truncated.is_some() || change.class == Class::Blocked)
                     });
                 }
-                derived = true;
                 fitted
             }
             (Source::Title { .. }, Some(title), _) => explicit_title(&request, title),
             (Source::Title { .. }, None, Some(heading)) => {
-                request.fit(&|| Outline::of_nodes(document, std::slice::from_ref(heading), target.form), true, &|cut| {
+                request.fit(&|changes| Outline::of_heading(document, heading, target.form, changes), true, &|cut| {
                     draw_heading(heading, spec.name, spent, cut)
                 })
             }
             (Source::Title { .. }, None, None) => {
-                let source = std::mem::take(&mut title_line);
-                let enclosing = body.iter().find(|node| node.media_ids().is_none()).map(|node| node.range);
-                let outline = || {
-                    enclosing.map_or_else(|| Outline::of_text(&source), |range| Outline::of_text_within(&source, range))
-                };
-                let mut fitted = request.fit(&outline, true, &|cut| {
-                    Rendered::text(cut.map_or_else(|| source.clone(), |cut| cut.replacement.clone()))
-                });
+                let mut fitted = line.fit(&request);
                 if let Some(heading) = leading {
                     fitted.rendered.changes.extend(draw_heading(heading, spec.name, spent, None).changes);
                 }
                 if removed {
-                    fitted.rendered.changes.push(request.change(Feature::Title, enclosing, Some(When::TitleSource)));
+                    changes.push(request.change(Feature::Title, line.source, Some(When::TitleSource)));
+                    changes.append(&mut line.changes);
                 }
                 fitted
             }
@@ -1404,18 +1464,17 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
             text: rendered.text,
         });
     }
+    let body_field = body_field.unwrap_or(FieldName::Text);
     let blank = |text: &str| target.form.visible_blank(text, measure::blank);
     let later = threaded.as_ref().is_some_and(|(_, split)| split.parts.iter().any(|part| !blank(&part.rendered.text)));
     if facts.media_count == 0 && !later && fields.iter().all(|field| blank(&field.text)) {
         let end = children.last().map_or(0, |node| node.range.end);
-        let field =
-            target.fields(facts).find(|spec| spec.source == Source::Body).map_or(FieldName::Text, |spec| spec.name);
-        changes.push(target.change(Feature::Text, Some(When::Empty), field, Some(Range { start: 0, end })));
+        changes.push(target.change(Feature::Text, Some(When::Empty), body_field, Some(Range { start: 0, end })));
     } else {
         changes.append(&mut required);
     }
     if target.form.blocks().is_none() {
-        let attached = media::attach(target, facts, children, threaded.is_some());
+        let attached = media::attach(target, body_field, facts, children, threaded.is_some());
         items = attached.items;
         for (index, alt) in alts {
             items[index].alt = alt;
@@ -1450,57 +1509,6 @@ pub fn project_with(document: &Document, target: &'static Target, facts: &Facts,
     }
     crate::order::sort_by_key(&mut changes, |change| change.range.map_or(0, |range| u64::from(range.start) + 1));
     Projection { fields, measurements, changes, media: references, blocks, items, parts }
-}
-
-fn anchored(
-    document: &Document,
-    full: &Rendered,
-    mut thread: thread::Thread,
-    cap: Option<usize>,
-    post_spoilers: bool,
-) -> Split {
-    let children = document.children();
-    let mut locator = Locator::new(document, full);
-    let mut ranges: Vec<Range> = thread.spans.iter().map(|span| locator.range(span)).collect();
-    if let Some(last) = ranges.last_mut() {
-        last.end = locator.source.through_line_endings(last.end);
-    }
-    if let Some(cap) = cap {
-        for (part, span) in thread.parts.iter_mut().zip(&thread.spans) {
-            if let Some(dropped) = part.rendered.styled.get_mut(cap..) {
-                locator.narrow_spoiler_ranges(dropped, span.start);
-            }
-        }
-    }
-    for (index, at, mut change) in thread.truncated {
-        let range = ranges[index];
-        let (start, exact) = locator.start(at);
-        change.range = Some(Range { start: start.clamp(range.start, range.end), end: range.end });
-        if let Some(truncated) = &mut change.truncated {
-            truncated.exact = exact;
-        }
-        thread.parts[0].rendered.changes.push(change);
-    }
-    let mut ids: Vec<Vec<String>> = vec![vec![]; thread.spans.len()];
-    let mut media_ranges = if post_spoilers { vec![vec![]; ids.len()] } else { vec![] };
-    for anchor in &full.anchors {
-        let Some(range) = anchor.node else { continue };
-        let Ok(at) = children.binary_search_by_key(&range.start, |node| node.range.start) else { continue };
-        let Some(placed) = children[at].media_ids() else { continue };
-        let index = thread.spans.partition_point(|span| span.start <= anchor.at).saturating_sub(1);
-        let part = &mut ranges[index];
-        part.start = part.start.min(range.start);
-        part.end = part.end.max(locator.source.through_line_endings(range.end));
-        for id in placed {
-            if !ids[index].contains(id) {
-                ids[index].push(id.clone());
-                if let Some(ranges) = media_ranges.get_mut(index) {
-                    ranges.push(range);
-                }
-            }
-        }
-    }
-    Split { parts: thread.parts, ranges, boundaries: thread.boundaries, media: ids, media_ranges }
 }
 
 fn threaded_parts(
@@ -1573,7 +1581,7 @@ fn threaded_parts(
         if marked {
             for &(local, range) in &spoiler_sources {
                 let slot = (index == 0).then_some(Slot { block: None, item: local as u32 });
-                changes.push(media::widen_post(target, &mut attached[local], range, slot));
+                changes.push(media::widen_post(target, name, &mut attached[local], range, slot));
             }
         }
         spoiler_sources.clear();
@@ -1590,168 +1598,6 @@ fn threaded_parts(
         });
     }
     (parts, part0_items)
-}
-
-struct LeafOffsets {
-    source: DecodedOffsets,
-    prefixes: Vec<(Span<usize>, usize)>,
-}
-
-impl LeafOffsets {
-    fn new(map: &SourceMap, full: &Rendered, origin: &Origin) -> Option<Self> {
-        let span = &origin.rendered;
-        let text = full.text.get(span.clone())?;
-        let first = full.prefixes.partition_point(|prefix| prefix.end <= span.start);
-        let mut content = String::new();
-        let mut prefixes = vec![];
-        let (mut cursor, mut width) = (0, 0);
-        for prefix in full.prefixes[first..].iter().take_while(|prefix| prefix.start < span.end) {
-            let start = prefix.start.saturating_sub(span.start);
-            let end = prefix.end.min(span.end) - span.start;
-            content.push_str(text.get(cursor..start)?);
-            width += end - start;
-            prefixes.push((start..end, width));
-            cursor = end;
-        }
-        let value = if prefixes.is_empty() {
-            text
-        } else {
-            content.push_str(text.get(cursor..)?);
-            &content
-        };
-        let source = map.offsets(origin.source, value, origin.kind, origin.partial)?;
-        Some(Self { source, prefixes })
-    }
-
-    fn source_byte(&self, rendered: usize, end: bool) -> usize {
-        let next = self.prefixes.partition_point(|(span, _)| span.end <= rendered);
-        let before = next.checked_sub(1).map_or(0, |previous| self.prefixes[previous].1);
-        let inside = self.prefixes.get(next).map_or(0, |(span, _)| rendered.saturating_sub(span.start));
-        self.source.source_byte(rendered - before - inside, end)
-    }
-}
-
-struct Locator<'a> {
-    source: SourceMap<'a>,
-    full: &'a Rendered,
-    exact: Vec<Option<bool>>,
-    cursor: (usize, usize, u32),
-    decoded: Option<(usize, Option<LeafOffsets>)>,
-}
-
-impl<'a> Locator<'a> {
-    fn new(document: &'a Document, full: &'a Rendered) -> Self {
-        Self {
-            source: SourceMap::new(document),
-            full,
-            exact: vec![None; full.origins.len()],
-            cursor: (usize::MAX, 0, 0),
-            decoded: None,
-        }
-    }
-
-    fn narrow_spoiler_ranges(&mut self, dropped: &mut [Styled], base: usize) {
-        for entity in dropped {
-            if entity.fragment && matches!(entity.source, Some((Feature::Spoiler, _))) {
-                let start = base + entity.span.start;
-                let text = &self.full.text[start..base + entity.span.end];
-                let span = start..start + text.trim_end_matches('\n').len();
-                entity.source = Some((Feature::Spoiler, self.fragment_range(span)));
-            }
-        }
-    }
-
-    fn fragment_range(&mut self, span: Span<usize>) -> Option<Range> {
-        if span.is_empty() {
-            return None;
-        }
-        let origins = &self.full.origins;
-        let first = origins.partition_point(|origin| origin.rendered.end <= span.start);
-        let last = origins.partition_point(|origin| origin.rendered.start < span.end).checked_sub(1)?;
-        if first > last {
-            return None;
-        }
-        let start = self.fragment_offset(first, span.start.max(origins[first].rendered.start), false)?;
-        let end = self.fragment_offset(last, span.end.min(origins[last].rendered.end), true)?;
-        (end >= start).then_some(Range { start, end })
-    }
-
-    fn fragment_offset(&mut self, index: usize, at: usize, end: bool) -> Option<u32> {
-        let origin = &self.full.origins[index];
-        if matches!(origin.kind, OriginKind::Atomic | OriginKind::LinkDestination) {
-            return self.atomic_offset(origin, at, end);
-        }
-        if self.decoded.as_ref().is_none_or(|(previous, _)| *previous != index) {
-            self.decoded = Some((index, LeafOffsets::new(&self.source, self.full, origin)));
-        }
-        let offsets = self.decoded.as_ref()?.1.as_ref()?;
-        let byte = offsets.source_byte(at - origin.rendered.start, end);
-        Some(self.source.offset(origin.source, byte))
-    }
-
-    fn atomic_offset(&self, origin: &Origin, at: usize, end: bool) -> Option<u32> {
-        let edge = if end {
-            origin.rendered.end
-        } else {
-            let mut start = origin.rendered.start;
-            let first = self.full.prefixes.partition_point(|prefix| prefix.end <= start);
-            for prefix in &self.full.prefixes[first..] {
-                if prefix.start > start {
-                    break;
-                }
-                start = prefix.end.min(origin.rendered.end);
-            }
-            start
-        };
-        if at != edge {
-            return None;
-        }
-        let source = if origin.kind == OriginKind::LinkDestination {
-            self.source.link_destination(origin.source)?
-        } else {
-            origin.source
-        };
-        Some(if end { source.end } else { source.start })
-    }
-
-    fn offset(&mut self, index: usize, at: usize) -> Option<u32> {
-        let origin = &self.full.origins[index];
-        let text = self.full.text.get(origin.rendered.clone())?;
-        let exact = *self.exact[index].get_or_insert_with(|| text == self.source.document.source(origin.source));
-        if !exact {
-            return None;
-        }
-        let at = at - origin.rendered.start;
-        let (previous, byte, units) = self.cursor;
-        let (from, counted) = if previous == index && byte <= at { (byte, units) } else { (0, 0) };
-        let units = counted + text[from..at].encode_utf16().count() as u32;
-        self.cursor = (index, at, units);
-        Some(origin.source.start + units)
-    }
-
-    fn start(&mut self, at: usize) -> (u32, bool) {
-        let origins = &self.full.origins;
-        let first = origins.partition_point(|origin| origin.rendered.end <= at);
-        match origins.get(first) {
-            Some(origin) if origin.rendered.start <= at => {
-                self.offset(first, at).map_or((origin.source.start, false), |at| (at, true))
-            }
-            _ => (first.checked_sub(1).map_or(0, |previous| origins[previous].source.end), false),
-        }
-    }
-
-    fn range(&mut self, span: &Span<usize>) -> Range {
-        let origins = &self.full.origins;
-        let (start, _) = self.start(span.start);
-        let last = origins.partition_point(|origin| origin.rendered.start < span.end);
-        let end = match last.checked_sub(1) {
-            Some(index) if span.end <= origins[index].rendered.end => {
-                self.offset(index, span.end).unwrap_or(origins[index].source.end)
-            }
-            _ => origins.get(last).map_or(self.source.document.end().offset, |next| next.source.start),
-        };
-        Range { start, end: end.max(start) }
-    }
 }
 
 fn explicit_title(request: &Request, title: &str) -> Fitted {

@@ -22,6 +22,10 @@ use gsx_core::targets::{TARGETS, target};
 use serde_json::{Map, Value, json};
 
 const GROUPS: [&str; 4] = ["long", "budget", "unbounded", "reject"];
+const WARM_UP: Duration = Duration::from_secs(1);
+const UNBOUNDED_WARM_UP: Duration = Duration::from_millis(100);
+const PROJECT_WARM_UP: Duration = Duration::from_millis(200);
+const MEASUREMENT: Duration = Duration::from_secs(3);
 
 struct Projected {
     id: String,
@@ -47,10 +51,10 @@ fn projected() -> Vec<Projected> {
     all
 }
 
-fn projections(home: &Path, case: &Case, document: &Document, projected: &[Projected]) -> Value {
+fn projections(home: &Path, case: &Case, document: &Document, projected: &[Projected], quick: bool) -> Value {
     let group = format!("project-{}", case.id);
     let entries = projected.iter().map(|projected| {
-        let mut stats = stats(home, &group, &projected.id);
+        let mut stats = stats(home, &group, &projected.id, "projection", quick);
         let (projection, memory) = heap(|| project(document, projected.target, &projected.facts));
         stats["memory"] = memory;
         stats["fitted"] = projection.changes.iter().any(|change| change.truncated.is_some()).into();
@@ -117,7 +121,7 @@ fn round(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
-fn stats(home: &Path, group: &str, id: &str) -> Value {
+fn stats(home: &Path, group: &str, id: &str, operation: &str, quick: bool) -> Value {
     let path = home.join(group).join(id).join("new/sample.json");
     let sample: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     let iters = sample["iters"].as_array().unwrap();
@@ -128,9 +132,24 @@ fn stats(home: &Path, group: &str, id: &str) -> Value {
         .zip(iters)
         .map(|(time, iters)| time.as_f64().unwrap() / iters.as_f64().unwrap() / 1e6)
         .collect();
+    if quick && iters.len() == 2 && iters.iter().all(|n| n.as_f64() == Some(1.0)) {
+        times.truncate(1);
+    }
     times.sort_by(f64::total_cmp);
-    let at = |quantile: f64| times[((quantile * times.len() as f64) as usize).min(times.len() - 1)];
-    json!({ "median": round(at(0.5)), "p95": round(at(0.95)), "min": round(times[0]), "samples": times.len() })
+    let samples = times.len();
+    let last = samples - 1;
+    let index = |quantile: f64| ((quantile * samples as f64) as usize).min(last);
+    let p95 = index(0.95);
+    json!({
+        "unit": "ms",
+        "observation": format!("Criterion batch mean per {operation}"),
+        "samples": samples,
+        "median": round(times[index(0.5)]),
+        "p95": round(times[p95]),
+        "p95Index": p95,
+        "p95IsMax": times[p95].total_cmp(&times[last]).is_eq(),
+        "min": round(times[0]),
+    })
 }
 
 fn run(program: &str, args: &[&str]) -> String {
@@ -142,7 +161,7 @@ fn run(program: &str, args: &[&str]) -> String {
         .map_or_default(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-fn cpu() -> String {
+fn cpu_model() -> String {
     if cfg!(target_os = "macos") {
         return run("sysctl", &["-n", "machdep.cpu.brand_string"]);
     }
@@ -157,7 +176,20 @@ fn cpu() -> String {
         .unwrap_or_default()
 }
 
-fn report(out: &str, bench: &Bench, typical: &[String], projected: &[Projected]) {
+fn reference() -> Value {
+    let mut reference: Value = env::var("GSX_BENCH_REFERENCE")
+        .map_or_else(|_| json!({"commit": null, "dirty": null}), |data| serde_json::from_str(&data).unwrap());
+    let executable = fs::File::open(env::current_exe().unwrap()).unwrap();
+    let sum = Command::new("sha256sum").stdin(executable).output().unwrap();
+    assert!(sum.status.success());
+    let hash = std::str::from_utf8(&sum.stdout).unwrap().split_whitespace().next().unwrap();
+    reference["implementation"] = "gsx-native".into();
+    reference["artifactsSha256"] = json!({"parse": hash});
+    reference
+}
+
+fn report(out: &str, reference: Value, bench: &Bench, typical: &[String], projected: &[Projected]) {
+    let quick = env::args_os().skip(1).any(|arg| arg == "--quick");
     let home =
         PathBuf::from(env::var("CRITERION_HOME").expect("CRITERION_HOME must name the Criterion output directory"));
     let typical: Vec<&str> = typical.iter().map(String::as_str).collect();
@@ -167,7 +199,7 @@ fn report(out: &str, bench: &Bench, typical: &[String], projected: &[Projected])
         "documents": typical.len(),
         "units": typical.iter().map(|markdown| units(markdown)).sum::<usize>(),
         "outcome": typical.iter().map(|markdown| outcome(markdown)).find(|outcome| *outcome != "accepted").unwrap_or("accepted"),
-        "parse": stats(&home, "typical", "typical"),
+        "parse": stats(&home, "typical", "typical", "full pass over all documents", quick),
         "memory": parse_heap(&typical),
     })];
     for group in GROUPS {
@@ -182,15 +214,15 @@ fn report(out: &str, bench: &Bench, typical: &[String], projected: &[Projected])
                 "documents": 1,
                 "units": units(&markdown),
                 "outcome": outcome(&markdown),
-                "parse": stats(&home, group, &case.id),
+                "parse": stats(&home, group, &case.id, "parse", quick),
                 "memory": memory,
                 "scaling": scaling(bench, case, &markdown),
             });
             if group == "long" {
                 let document = parse(&markdown, &[]).expect("long cases are accepted");
-                result["projections"] = projections(&home, case, &document, projected);
+                result["projections"] = projections(&home, case, &document, projected, quick);
                 let (serialized, memory) = heap(|| serialize(&document));
-                let mut serialize = stats(&home, "serialize", &case.id);
+                let mut serialize = stats(&home, "serialize", &case.id, "serialization", quick);
                 serialize["memory"] = memory;
                 serialize["bytes"] = serialized.len().into();
                 result["serialize"] = serialize;
@@ -198,17 +230,25 @@ fn report(out: &str, bench: &Bench, typical: &[String], projected: &[Projected])
             results.push(result);
         }
     }
+    let cpu = cpu_model();
     let report = json!({
-        "reference": {
-            "implementation": "gsx-native",
-            "commit": run("git", &["rev-parse", "HEAD"]),
-            "dirty": !run("git", &["status", "--porcelain", "--untracked-files=no"]).is_empty(),
-        },
+        "reference": reference,
         "environment": {
-            "rustc": run("rustc", &["--version"]),
+            "rustc": reference["rustc"],
             "platform": format!("{} {} {}", env::consts::OS, run("uname", &["-r"]), env::consts::ARCH),
-            "cpu": cpu(),
+            "cpu": if cpu.is_empty() { "unavailable" } else { &cpu },
+            "availableParallelism": std::thread::available_parallelism().ok(),
             "date": run("date", &["-u", "+%Y-%m-%dT%H:%M:%SZ"]),
+        },
+        "criterion": {
+            "quick": quick,
+            "hasOverrides": env::args_os().skip(1).any(|arg| arg != "--bench"),
+            "defaultWarmUpMs": (!quick).then(|| json!({
+                "default": WARM_UP.as_millis(),
+                "unbounded": UNBOUNDED_WARM_UP.as_millis(),
+                "project": PROJECT_WARM_UP.as_millis(),
+            })),
+            "defaultMeasurementMs": MEASUREMENT.as_millis(),
         },
         "memory": "Peak live requested bytes above the start of each operation. Successful allocations and reallocations count as one call each. Reallocations change the live total by their size difference.",
         "targets": projected.iter().map(|projected| projected.id.as_str()).collect::<Vec<_>>(),
@@ -219,12 +259,10 @@ fn report(out: &str, bench: &Bench, typical: &[String], projected: &[Projected])
 }
 
 fn main() {
+    let output = env::var("GSX_BENCH_REPORT").ok().map(|out| (out, reference()));
     let bench = Bench::load();
     let typical = typical();
-    let mut criterion = Criterion::default()
-        .warm_up_time(Duration::from_secs(1))
-        .measurement_time(Duration::from_secs(3))
-        .configure_from_args();
+    let mut criterion = Criterion::default().warm_up_time(WARM_UP).measurement_time(MEASUREMENT).configure_from_args();
 
     let mut group = criterion.benchmark_group("typical");
     group.bench_function("typical", |bencher| {
@@ -239,7 +277,7 @@ fn main() {
     for name in GROUPS {
         let mut group = criterion.benchmark_group(name);
         if name == "unbounded" {
-            group.sample_size(10).sampling_mode(SamplingMode::Flat).warm_up_time(Duration::from_millis(100));
+            group.sample_size(10).sampling_mode(SamplingMode::Flat).warm_up_time(UNBOUNDED_WARM_UP);
         }
         for case in bench.cases.iter().filter(|case| case.group == name) {
             let markdown = bench.markdown(case, 1);
@@ -252,7 +290,7 @@ fn main() {
     for case in bench.cases.iter().filter(|case| case.group == "long") {
         let document = parse(&bench.markdown(case, 1), &[]).expect("long cases are accepted");
         let mut group = criterion.benchmark_group(format!("project-{}", case.id));
-        group.sample_size(20).warm_up_time(Duration::from_millis(200));
+        group.sample_size(20).warm_up_time(PROJECT_WARM_UP);
         for projected in &projected {
             group.bench_function(projected.id.as_str(), |bencher| {
                 bencher.iter(|| project(black_box(&document), projected.target, &projected.facts));
@@ -269,7 +307,7 @@ fn main() {
     group.finish();
     criterion.final_summary();
 
-    if let Ok(out) = env::var("GSX_BENCH_REPORT") {
-        report(&out, &bench, &typical, &projected);
+    if let Some((out, reference)) = output {
+        report(&out, reference, &bench, &typical, &projected);
     }
 }

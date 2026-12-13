@@ -13,6 +13,7 @@ pub mod project;
 pub mod forms;
 pub mod targets;
 
+mod destination;
 mod order;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

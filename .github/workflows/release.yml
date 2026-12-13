@@ -60,6 +60,7 @@ jobs:
           checksum=$(sha256sum "release/$swift" | cut -d ' ' -f 1)
           grep -qF "/download/$TAG/$swift\"" Package.swift
           grep -qF "checksum: \"$checksum\"" Package.swift
+          grep -qF "packageVersion = \"${TAG#v}\"" packages/swift/Sources/GSX/PackageVersion.swift
 
       - name: Draft
         run: |

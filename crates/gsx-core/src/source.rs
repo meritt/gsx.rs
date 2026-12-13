@@ -149,8 +149,19 @@ impl LineIndex {
         self.utf16.as_ref().map_or(utf16 as usize, |units| units.byte(utf16))
     }
 
+    fn collapsed_before(&self, byte: usize) -> &[u32] {
+        &self.collapsed[..self.collapsed.partition_point(|&at| (at as usize) < byte)]
+    }
+
     pub fn input_byte(&self, byte: usize) -> usize {
-        byte + self.collapsed.partition_point(|&at| (at as usize) < byte)
+        byte + self.collapsed_before(byte).len()
+    }
+
+    pub(crate) fn source_byte(&self, offset: u32) -> usize {
+        let byte = self.byte(offset);
+        let collapsed = self.collapsed_before(byte);
+        let inside_crlf = collapsed.last().is_some_and(|&at| at as usize + 1 == byte && offset < self.utf16(byte));
+        byte + collapsed.len() - usize::from(inside_crlf)
     }
 
     pub fn len(&self) -> u32 {

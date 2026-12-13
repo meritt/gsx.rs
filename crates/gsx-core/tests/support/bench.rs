@@ -79,5 +79,6 @@ impl Bench {
 }
 
 fn read(file: &str) -> String {
-    std::fs::read_to_string(format!("{BENCH}/{file}")).unwrap()
+    let dir = std::env::var_os("GSX_BENCH_INPUTS").unwrap_or_else(|| BENCH.into());
+    std::fs::read_to_string(std::path::Path::new(&dir).join(file)).unwrap()
 }

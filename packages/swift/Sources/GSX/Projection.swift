@@ -64,6 +64,21 @@ extension GSX {
             self.spoiler = spoiler
             self.inline = inline
         }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, format, alt, spoiler, inline
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            try self.init(
+                id: c.decode(String.self, forKey: .id),
+                format: c.decode(Format.self, forKey: .format),
+                alt: c.decodeIfPresent(String.self, forKey: .alt),
+                spoiler: c.contains(.spoiler) ? c.decode(Bool.self, forKey: .spoiler) : false,
+                inline: c.contains(.inline) ? c.decode(Bool.self, forKey: .inline) : false
+            )
+        }
     }
 
     public struct Facts: Sendable, Hashable, Decodable {
@@ -364,8 +379,8 @@ extension GSX {
                 case labelIsHref = "label_is_href"
                 case labelInvisible = "label_invisible"
                 case titleSource = "title_source"
-                case empty, overflow, capped, nested, info, blocks, depth, columns, group, cut, inline, missing, count
-                case spoiler, truncated, refused, thread, code, post
+                case empty, overflow, capped, nested, info, blocks, depth, columns, group, cut, inline, missing
+                case duplicate, count, spoiler, truncated, refused, thread, code, post
                 case blankLines = "blank_lines"
             }
 

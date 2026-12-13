@@ -11,7 +11,7 @@ The serializer writes a parsed document as `gsx/1`, preserving its structure and
 
 Structural equality compares node kind, provenance, block gap and children. It ignores ranges and merges adjacent authored text nodes. Reparse with the same media declarations. Serialization is idempotent; [serializer tests](../../crates/gsx-core/tests/serialize.rs) cover corpus round trips, generated inputs and source fallback.
 
-For a parsed document `d`, `parse(serialize(d))` preserves that structure and `serialize(parse(serialize(d))) == serialize(d)`. Canonicalization is linear: it reparses each paragraph or heading once and the complete output once; the public serializer makes at most two canonical attempts. Source fallback preserves content when canonical rewriting cannot preserve the tree.
+For a parsed document `d`, `parse(serialize(d))` preserves that structure and `serialize(parse(serialize(d))) == serialize(d)`. Canonicalization is linear. Each attempt reparses the complete output and checks each paragraph or heading at most once locally. For a single nonempty paragraph, a successful whole-document check also verifies the paragraph. If it fails, the serializer reparses and checks the original spelling. The public serializer makes at most two canonical attempts. Source fallback preserves content when canonical rewriting cannot preserve the tree.
 
 ```text
 #  Release             -> # Release

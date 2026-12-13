@@ -1,9 +1,12 @@
-import { load, type Facts, type Target, type TargetField, type When } from '@meritt/gsx-wasm';
+import { load, ParseError, type Facts, type Target, type TargetField, type When } from '@meritt/gsx-wasm';
 import type { ExpectedWhen } from './schema-when.js';
 
 type AssertNever<T extends never> = T;
 type MissingWhen = AssertNever<Exclude<ExpectedWhen, When>>;
 type ExtraWhen = AssertNever<Exclude<When, ExpectedWhen>>;
+type NoArgParseError = AssertNever<Extract<typeof ParseError, new () => ParseError>>;
+
+new ParseError({ code: 'MARKDOWN_INVALID_TEXT', range: [3, 4], details: { codePoint: 0 } });
 
 declare module '@meritt/gsx-wasm' {
   interface Target {
@@ -34,6 +37,16 @@ const owned: Target = structuredClone(target);
 owned.name = 'preview';
 owned.codes.push('EDITOR_LOCAL');
 owned.editorBounds = [320, 240];
+
+const plain = targets.find(({ name }) => name === 'x-plain')!;
+const media = plain.features.find(({ feature }) => feature === 'media')!;
+const duplicate = media.conditions.find(({ when }) => when === 'duplicate')!;
+
+function previewCondition(when: When, reason: string): typeof duplicate {
+  return { ...duplicate, when, reason };
+}
+
+previewCondition(duplicate.when, 'editor_local');
 
 // @ts-expect-error
 targets.push(target);

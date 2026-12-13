@@ -82,6 +82,8 @@ export const load = (() => {
   const PLACEMENTS = { __proto__: null, post: 1, reel: 2, story: 3 };
   const OVERFLOWS = { __proto__: null, truncate: 0, thread: 1 };
   const FORMATS = { image: 0, gif: 1, video: 2, audio: 3 };
+  const ITEMS_LISTED = 1;
+  const VALIDATE_ONLY = 2;
   const EMPTY_ITEM_ARRAYS = [[], [], [], []];
 
   function mediaFacts(items) {
@@ -193,7 +195,7 @@ export const load = (() => {
 
       if (text.length > units) {
         return call(() => {
-          operation(pass(''));
+          if (target !== undefined) operation(0, VALIDATE_ONLY);
           return wasm.oversized(text.length, text.codePointAt(units - 1), target);
         });
       }
@@ -201,7 +203,7 @@ export const load = (() => {
       if (!text.isWellFormed()) {
         const at = firstLoneSurrogate(text);
         return call(() => {
-          operation(pass(''));
+          if (target !== undefined) operation(0, VALIDATE_ONLY);
           return wasm.invalidText(at, text.charCodeAt(at), target);
         });
       }
@@ -227,7 +229,8 @@ export const load = (() => {
       }
 
       const { title = null, targetUrl = null, spoilerText = null, entitiesAllowed = false, items = null } = facts;
-      const kind = facts.media == null ? 0 : KINDS[facts.media];
+      const mediaKind = facts.media;
+      const kind = mediaKind == null ? 0 : KINDS[mediaKind];
 
       if (kind === undefined) {
         throw new TypeError("facts.media must be 'image', 'video', 'gif', 'audio', null or undefined");
@@ -277,11 +280,12 @@ export const load = (() => {
         overflow,
       ];
 
+      const selection = items === null ? 0 : ITEMS_LISTED;
       const refusedCount = typeof described === 'number' ? described : 0;
       return apply(
         text,
-        (len) => wasm.project(
-          len, ...entries, target, kind, ...limits, entitiesAllowed, items !== null, ...described
+        (len, flags = 0) => wasm.project(
+          len, ...entries, target, kind, ...limits, entitiesAllowed, selection | flags, ...described
         ),
         target,
         refusedCount

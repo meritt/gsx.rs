@@ -1,6 +1,7 @@
 use gsx_core::document::{Layout, Media, parse};
 use gsx_core::project::{
-    Attachment, Block, Class, Facts, Feature, FieldName, Format, Item, MediaFact, MediaKind, Projection, Slot, project,
+    Attachment, Block, Class, Facts, Feature, FieldName, Format, Item, MediaFact, MediaKind, Projection, Slot, Unit,
+    project,
 };
 use gsx_core::targets::target;
 
@@ -110,6 +111,29 @@ fn native_group_layouts_stay_grouped() {
 }
 
 #[test]
+fn repeated_selections_preserve_the_first_format_and_authored_group_order() {
+    let p = MediaFact { alt: Some("First"), ..image("p") };
+    let later = MediaFact { format: Format::Audio, inline: false, spoiler: true, alt: Some("Ignored"), ..p };
+    let items = [p, later, image("q")];
+    for (name, layout) in [("discord-blocks", Layout::Collage), ("slack-blocks", Layout::Slideshow)] {
+        let markdown = format!("::media{{ids=\"q,p\" layout=\"{}\"}}", layout.as_str());
+        let projection = run(name, &markdown, &items);
+        let published = vec![item("q"), Item { alt: Some("First".into()), ..item("p") }];
+        assert_eq!(projection.blocks, [Block::Media { items: published, layout: Some(layout) }]);
+        assert_eq!(projection.items, []);
+    }
+}
+
+#[test]
+fn repeated_references_place_the_same_selection_twice() {
+    let markdown = "::media{id=\"p\"}\n\nBetween\n\n::media{id=\"p\"}";
+    let projection = run("discord-blocks", markdown, &[image("p")]);
+    assert_eq!(projection.media, ["p", "p"]);
+    assert_eq!(projection.blocks, [single("p"), text("Between"), single("p")]);
+    assert_eq!(reasons(&projection), NONE);
+}
+
+#[test]
 fn other_group_layouts_split_into_single_items() {
     let items = [image("p"), image("q")];
     let projection = run("discord-blocks", "::media{ids=\"p,q\" layout=\"slideshow\"}", &items);
@@ -125,6 +149,113 @@ fn unplaced_media_lead() {
 
 fn attachment(id: &str) -> Attachment {
     Attachment { reference: format!("media:{id}"), alt: None, spoiler: false }
+}
+
+#[test]
+fn groups_with_zero_or_one_compatible_item_keep_each_file_once() {
+    let a = MediaFact { format: Format::Audio, ..image("a") };
+    let b = MediaFact { inline: false, ..image("b") };
+    let items = [b, a, MediaFact { id: "d", ..b }, image("p"), MediaFact { id: "c", ..a }];
+    let source = |layout: &str| {
+        format!(
+            "A\n\n::media{{ids=\"a,b\" layout=\"{layout}\"}}\n\nB\n\n::media{{ids=\"c,p,d\" layout=\"{layout}\"}}\n\nC"
+        )
+    };
+    let discord = run("discord-blocks", &source("collage"), &items);
+    let file = |id| Block::File(item(id));
+    assert_eq!(
+        discord.blocks,
+        [text("A"), file("a"), file("b"), text("B"), single("p"), file("c"), file("d"), text("C")]
+    );
+    assert_eq!(discord.items, []);
+    assert_eq!(reasons(&discord), [(Class::Approximated, Feature::Media, "media_as_file"); 2]);
+
+    let slack = run("slack-blocks", &source("slideshow"), &items);
+    assert_eq!(slack.blocks, [text("A\n\nB"), single("p"), text("C")]);
+    assert_eq!(slack.items, [attachment("b"), attachment("a"), attachment("d"), attachment("c")]);
+    assert_eq!(reasons(&slack), [(Class::Approximated, Feature::Media, "media_attached"); 2]);
+    for (projection, layout) in [(&discord, "collage"), (&slack, "slideshow")] {
+        let starts: Vec<_> = projection.changes.iter().map(|change| change.range.unwrap().start as usize).collect();
+        let directives: Vec<_> = source(layout).match_indices("::media").map(|(start, _)| start).collect();
+        assert_eq!(starts, directives);
+    }
+}
+
+#[test]
+fn mixed_groups_index_media_and_files_at_their_output_positions() {
+    let a = MediaFact { format: Format::Audio, alt: Some("Sound"), ..image("a") };
+    let b = MediaFact { inline: false, alt: Some("File"), spoiler: true, ..image("b") };
+    let q = MediaFact { alt: Some("Last"), spoiler: true, ..image("q") };
+    let items = [q, b, image("p"), a];
+    let discord = run("discord-blocks", "A\n\n::media{ids=\"a,p,b,q\" layout=\"collage\"}\n\nB", &items);
+    let slack = run("slack-blocks", "A\n\n::media{ids=\"a,p,b,q\" layout=\"slideshow\"}\n\nB", &items);
+    let group = |layout, spoiler| Block::Media {
+        items: vec![item("p"), Item { alt: Some("Last".into()), spoiler, ..item("q") }],
+        layout: Some(layout),
+    };
+    let file = Block::File(Item { spoiler: true, ..item("b") });
+    assert_eq!(discord.blocks, [text("A"), group(Layout::Collage, true), Block::File(item("a")), file, text("B")]);
+    assert_eq!(discord.items, []);
+    assert_eq!(slack.blocks, [text("A"), group(Layout::Slideshow, false), text("B")]);
+    assert_eq!(slack.items, [Attachment { alt: Some("File".into()), ..attachment("b") }, attachment("a")]);
+    for projection in [&discord, &slack] {
+        assert_eq!(projection.fields[0].name, FieldName::Text);
+        assert_eq!(projection.fields[0].text, "A\n\nB");
+    }
+    let changes = |projection: &Projection| {
+        projection.changes.iter().map(|change| (change.reason, change.field, change.slot)).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        changes(&discord),
+        [
+            ("media_as_file", FieldName::Text, None),
+            ("media_alt_omitted", FieldName::Alt, Some(Slot { block: Some(2), item: 0 })),
+            ("media_alt_omitted", FieldName::Alt, Some(Slot { block: Some(3), item: 0 })),
+        ]
+    );
+    assert_eq!(
+        changes(&slack),
+        [
+            ("media_spoiler_omitted", FieldName::Text, Some(Slot { block: Some(1), item: 1 })),
+            ("media_attached", FieldName::Text, None),
+            ("media_spoiler_omitted", FieldName::Text, Some(Slot { block: None, item: 0 })),
+            ("media_alt_omitted", FieldName::Alt, Some(Slot { block: None, item: 1 })),
+        ]
+    );
+    let alts = |projection: &Projection| {
+        projection
+            .measurements
+            .iter()
+            .filter(|m| m.field == FieldName::Alt)
+            .map(|m| (m.block, m.item))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(alts(&discord), [(Some(1), Some(1))]);
+    assert_eq!(alts(&slack), [(Some(1), Some(1)), (None, Some(0))]);
+}
+
+#[test]
+fn rich_html_checks_the_layout_against_all_selected_members() {
+    let media = ["p", "v", "q"].map(|id| Media { id, cover: None });
+    let rich = |layout: &str, items: Option<&[MediaFact]>| {
+        let source = format!("A\n\n::media{{ids=\"p,v,q\" layout=\"{layout}\"}}\n\nB");
+        let document = parse(&source, &media).unwrap();
+        project(&document, target("telegram-html-rich").unwrap(), &Facts { items, ..Facts::default() })
+    };
+    let items = [image("q"), MediaFact { format: Format::Video, ..image("v") }, image("p")];
+    let mixed = r#"<img src="media:p"/><video src="media:v"></video><img src="media:q"/>"#;
+    let slides = rich("slideshow", Some(&items));
+    assert_eq!(slides.fields[0].text, format!("A{mixed}B"));
+    assert_eq!(reasons(&slides), [(Class::Approximated, Feature::Media, "media_group_split")]);
+    let collage = rich("collage", Some(&items));
+    assert_eq!(collage.fields[0].text, format!("A<tg-collage>{mixed}</tg-collage>B"));
+    assert_eq!(reasons(&collage), NONE);
+    let photos = rich("slideshow", Some(&[image("q"), image("p")]));
+    assert_eq!(photos.fields[0].text, r#"A<tg-slideshow><img src="media:p"/><img src="media:q"/></tg-slideshow>B"#);
+    assert_eq!(reasons(&photos), [(Class::Omitted, Feature::Media, "media_missing")]);
+    let absent = rich("slideshow", None);
+    assert_eq!(absent.fields[0].text, "A<br><br>B");
+    assert_eq!(reasons(&absent), [(Class::Omitted, Feature::Media, "media_missing")]);
 }
 
 #[test]
@@ -159,7 +290,28 @@ fn slack_attaches_media_that_no_block_can_show() {
     let described =
         run("slack-blocks", "::media{id=\"p\"}", &[MediaFact { alt: Some("A pier"), inline: false, ..image("p") }]);
     assert_eq!(described.items, [Attachment { alt: Some("A pier".into()), ..attachment("p") }]);
-    assert!(target("slack-blocks").unwrap().manifest().contains("\n  unplaced alt code-points maximum=1000 "));
+}
+
+#[test]
+fn slack_fits_attached_image_alt_in_code_points() {
+    let attach = |alt: &str| {
+        run("slack-blocks", "::media{id=\"p\"}", &[MediaFact { alt: Some(alt), inline: false, ..image("p") }])
+    };
+    let prefix = "🦊".repeat(999);
+    let full = format!("{prefix}e");
+    let at_limit = attach(&full);
+    assert_eq!(at_limit.items, [Attachment { alt: Some(full.clone()), ..attachment("p") }]);
+    assert!(!at_limit.changes.iter().any(|change| change.field == FieldName::Alt));
+    let measured = at_limit.measurements.iter().find(|m| m.field == FieldName::Alt).unwrap();
+    assert_eq!((measured.unit, measured.value, measured.maximum), (Unit::CodePoints, 1000, Some(1000)));
+
+    let over = attach(&format!("{full}\u{301}"));
+    assert_eq!(over.items, [Attachment { alt: Some(format!("{prefix}…")), ..attachment("p") }]);
+    let change = over.changes.iter().find(|change| change.field == FieldName::Alt).unwrap();
+    assert_eq!(change.reason, "media_alt_truncated");
+    assert_eq!(change.slot, Some(Slot { block: None, item: 0 }));
+    let truncated = change.truncated.unwrap();
+    assert_eq!((truncated.unit, truncated.value, truncated.maximum), (Unit::CodePoints, 1001, 1000));
 }
 
 #[test]
@@ -224,6 +376,18 @@ fn discord_keeps_ten_items() {
     let projection = run("discord-blocks", &markdown, &items);
     assert_eq!(projection.blocks.len(), 10);
     assert_eq!(reasons(&projection), [(Class::Omitted, Feature::Media, "media_count_exceeded")]);
+}
+
+#[test]
+fn repeated_selections_do_not_consume_discord_slots() {
+    let ids: Vec<String> = (0..10).map(|i| format!("m{i}")).collect();
+    let mut items: Vec<_> = ids.iter().map(|id| image(id)).collect();
+    items.insert(1, items[0]);
+    let projection = run("discord-blocks", "Before\n\n::media{id=\"m9\"}\n\nAfter", &items);
+    let mut expected: Vec<_> = ids[..9].iter().map(|id| single(id)).collect();
+    expected.extend([text("Before"), single("m9"), text("After")]);
+    assert_eq!(projection.blocks, expected);
+    assert!(projection.changes.iter().all(|c| c.reason != "media_count_exceeded"));
 }
 
 #[test]

@@ -311,12 +311,16 @@ impl Document {
         self.lines.point(self.lines.len())
     }
 
+    pub(crate) fn normalized(&self, range: Range) -> &str {
+        &self.text[self.lines.byte(range.start)..self.lines.byte(range.end)]
+    }
+
     pub fn source(&self, range: Range) -> &str {
         let end = range.end.min(self.lines.len());
-        let (start, end) = (self.lines.byte(range.start.min(end)), self.lines.byte(end));
+        let start = range.start.min(end);
         match &self.input {
-            Some(input) => &input[self.lines.input_byte(start)..self.lines.input_byte(end)],
-            None => &self.text[start..end],
+            Some(input) => &input[self.lines.source_byte(start)..self.lines.source_byte(end)],
+            None => &self.text[self.lines.byte(start)..self.lines.byte(end)],
         }
     }
 }
@@ -387,7 +391,7 @@ impl<'a> SourceMap<'a> {
         Some(Range { start: lines.utf16(span.start), end: lines.utf16(span.end) })
     }
 
-    fn leaf(&self, source: Range) -> Option<&Node> {
+    pub(crate) fn leaf(&self, source: Range) -> Option<&Node> {
         let mut nodes = self.document.children();
         loop {
             let first = nodes.partition_point(|node| node.range.end <= source.start);

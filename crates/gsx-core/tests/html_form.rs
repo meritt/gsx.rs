@@ -216,14 +216,98 @@ fn rich_blocks_over_the_limit_are_blocked() {
     assert_eq!(blocked(&run("telegram-html-rich", &"a\n\n***\n\n".repeat(250))), [] as [String; 0]);
     let over = run("telegram-html-rich", &format!("{}a", "a\n\n***\n\n".repeat(250)));
     assert_eq!(blocked(&over), ["BLOCK_LIMIT_EXCEEDED"]);
+
+    let tail = "\n\nC".repeat(498);
+    let with_middle = |middle: char| run("telegram-html-rich", &format!("A\n\n{middle}\n\nB{tail}"));
+    assert_eq!(blocked(&with_middle('\u{feff}')), [] as [String; 0]);
+    assert_eq!(blocked(&with_middle('\u{200b}')), ["BLOCK_LIMIT_EXCEEDED"]);
+}
+
+fn nested_list(depth: usize) -> String {
+    (0..depth).map(|i| format!("{}- a", "  ".repeat(i))).collect::<Vec<_>>().join("\n")
 }
 
 #[test]
 fn rich_nesting_over_the_limit_is_blocked() {
-    let nested =
-        |depth: usize| (0..depth).flat_map(|level| ["  ".repeat(level), "- a\n".to_owned()]).collect::<String>();
-    assert_eq!(blocked(&run("telegram-html-rich", &nested(7).replace("- a\n", "- **a**\n"))), [] as [String; 0]);
-    assert_eq!(blocked(&run("telegram-html-rich", &nested(8))), ["NESTING_LIMIT_EXCEEDED"]);
+    assert_eq!(blocked(&run("telegram-html-rich", &nested_list(7).replace("- a", "- **a**"))), [] as [String; 0]);
+    assert_eq!(blocked(&run("telegram-html-rich", &nested_list(8))), ["NESTING_LIMIT_EXCEEDED"]);
+}
+
+fn deep_table(left: &str, right: &str) -> String {
+    format!("{}\n\n{indent}| {left} | {right} |\n{indent}| - | - |", nested_list(7), indent = "  ".repeat(7))
+}
+
+#[test]
+fn rich_depth_ignores_only_the_markup_of_an_invisible_link() {
+    let list = nested_list(7);
+    let empty = "[](https://example.com)";
+    let visible = "[b](https://example.com)";
+    for suffix in [visible.to_owned(), format!("{visible} {empty}"), format!("{empty} {visible}")] {
+        let rich = run("telegram-html-rich", &format!("{list} {suffix}"));
+        assert!(text(&rich).contains(r#"<u><a href="https://example.com/">b</a></u>"#));
+        assert!(rich.is_blocked());
+        assert_eq!(blocked(&rich), ["NESTING_LIMIT_EXCEEDED"]);
+    }
+    let rich = run("telegram-html-rich", &format!("{list} {empty}"));
+    assert_eq!(text(&rich), format!("{} {}", "<ul><li>a".repeat(7), "</li></ul>".repeat(7)));
+    assert_eq!(changes(&rich), [("link", "omitted", "link_label_invisible")]);
+    assert!(!rich.is_blocked());
+}
+
+#[test]
+fn rich_depth_keeps_formatting_in_other_table_cells() {
+    let empty = "[](https://example.com)";
+    for (left, right) in [("**b**", empty), (empty, "**b**")] {
+        let rich = run("telegram-html-rich", &deep_table(left, right));
+        assert!(text(&rich).contains("<th><b>b</b></th>"));
+        assert!(text(&rich).contains("<th></th>"));
+        assert!(rich.is_blocked());
+        assert_eq!(blocked(&rich), ["NESTING_LIMIT_EXCEEDED"]);
+    }
+    let rich = run("telegram-html-rich", &deep_table("a", empty));
+    assert!(text(&rich).contains("<tr><th>a</th><th></th></tr>"));
+    assert_eq!(changes(&rich), [("link", "omitted", "link_label_invisible")]);
+    assert!(!rich.is_blocked());
+}
+
+#[test]
+fn rich_depth_precedes_cell_changes_at_the_same_offset() {
+    let table = format!(
+        "{}\n\n{indent}[](https://example.com) | **b**\n{indent}--- | ---",
+        nested_list(7),
+        indent = "  ".repeat(7)
+    );
+    let rich = run("telegram-html-rich", &table);
+    assert!(text(&rich).contains("<tr><th></th><th><b>b</b></th></tr>"));
+    assert_eq!(
+        changes(&rich),
+        [("text", "blocked", "nesting_limit_exceeded"), ("link", "omitted", "link_label_invisible")]
+    );
+}
+
+#[test]
+fn rich_depth_stops_at_the_cut_in_paragraphs_and_tables() {
+    let options = Options { maximum: Some(18), ..Options::default() };
+    let fit = |input: &str| {
+        let document = parse(input, &[]).unwrap();
+        project_with(&document, target("telegram-html-rich").unwrap(), &Facts::default(), &options)
+    };
+    let list = nested_list(7);
+    let retained = fit(&format!("{list} [longlabel](https://example.com)"));
+    assert!(text(&retained).contains("…</a></u>"));
+    assert!(retained.is_blocked());
+    assert_eq!(blocked(&retained), ["NESTING_LIMIT_EXCEEDED"]);
+    for input in [
+        format!("{list}xxxxxxxx [b](https://example.com)"),
+        deep_table("xxxxxxxx", "[b](https://example.com)"),
+        deep_table("xxxxxxxx [b](https://example.com)", "a"),
+    ] {
+        let rich = fit(&input);
+        assert!(text(&rich).contains('…'));
+        assert!(!text(&rich).contains("<a "));
+        assert!(!rich.is_blocked(), "{input}");
+        assert_eq!(changes(&rich), [("text", "approximated", "text_truncated")]);
+    }
 }
 
 #[test]
@@ -335,6 +419,39 @@ fn rich_alts_become_figcaptions() {
 }
 
 #[test]
+fn rich_counts_a_group_separator_only_when_it_survives() {
+    let items = [image("p", Some("<\n\n")), image("q", Some("&"))];
+    let group = "::media{ids=\"p,q\" layout=\"collage\"}";
+    let prefix = "x".repeat(32_768 - "\n1. <\n\n2. &".len());
+    let full = rich(&format!("{prefix}\n\n{group}"), &items);
+    assert!(text(&full).ends_with("<figcaption>1. &lt;<br><br>2. &amp;</figcaption></tg-collage>"));
+    assert_eq!(full.measurements[0].value, 32_768);
+    assert_eq!(changes(&full), [("text", "approximated", "blank_lines_collapsed")]);
+    assert_eq!(full.items[0].alt.as_deref(), items[0].alt);
+    assert_eq!(full.items[1].alt.as_deref(), items[1].alt);
+
+    let short = rich(&format!("{prefix}x\n\n{group}"), &items);
+    assert!(text(&short).ends_with("<figcaption>1. &lt;<br><br></figcaption></tg-collage>"));
+    assert_eq!(short.measurements[0].value, 32_765);
+    assert_eq!(changes(&short), [("media", "omitted", "media_alt_omitted")]);
+    assert_eq!(short.items[1].alt, None);
+}
+
+#[test]
+fn rich_publishes_the_shortened_caption_with_collapsed_breaks() {
+    let prefix = "x".repeat(32_762);
+    let items = [image("p", Some("a\n\n\nb c d"))];
+    let projection = rich(&format!("{prefix}\n\n::media{{id=\"p\"}}"), &items);
+    assert!(text(&projection).ends_with("<figcaption>a<br><br>b…</figcaption></figure>"));
+    assert_eq!(projection.measurements[0].value, 32_768);
+    assert_eq!(projection.items[0].alt.as_deref(), Some("a\n\nb…"));
+    assert_eq!(
+        changes(&projection),
+        [("media", "approximated", "media_alt_truncated"), ("text", "approximated", "blank_lines_collapsed")]
+    );
+}
+
+#[test]
 fn rich_reports_the_spoiler_it_cannot_put_on_audio() {
     let items = [
         MediaFact { format: Format::Audio, spoiler: true, ..image("a", None) },
@@ -369,6 +486,18 @@ fn rich_alts_share_the_text_budget() {
     assert_eq!(slots, [Some(Slot { block: None, item: 1 }), Some(Slot { block: None, item: 2 })]);
     let alts: Vec<_> = projection.items.iter().map(|item| item.alt.as_deref()).collect();
     assert_eq!(alts, [Some("abc def"), Some("…"), None]);
+}
+
+#[test]
+fn rich_repairs_only_the_selected_caption_before_fitting_the_next() {
+    let markdown = format!("{}\n\n::media{{id=\"p\"}}\n\n::media{{id=\"q\"}}", "x".repeat(32_758));
+    for first in ["Red blue\u{600}, asleep", "Red \u{600}, asleep"] {
+        let projection = rich(&markdown, &[image("p", Some(first)), image("q", Some("ABCD"))]);
+        let alts: Vec<_> = projection.items.iter().map(|item| item.alt.as_deref()).collect();
+        assert_eq!(alts, [Some("Red…"), Some("ABCD")], "{first}");
+        assert!(text(&projection).ends_with("<figcaption>ABCD</figcaption></figure>"));
+        assert_eq!(changes(&projection), [("media", "approximated", "media_alt_truncated")]);
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use super::{closing_bidi, language, math_block, media, spelled, underlined, wrapper};
+use super::{closing_bidi, language, math_block, media, omit_link_title, spelled, underlined, wrapper};
 use crate::document::{Align, Kind, Node, Provenance, TimeFormat};
 use crate::project::links::accepted;
 use crate::project::{
@@ -231,9 +231,7 @@ fn inline_at(context: &mut Context, nodes: &[Node], cell: bool) {
             }
             Kind::Break => context.writer().push(form.line_break),
             Kind::Link { url, title, .. } => {
-                if title.is_some() {
-                    context.report(Feature::LinkTitle, node.range);
-                }
+                omit_link_title(context, title.as_deref(), node.range);
                 let href = href(url);
                 if !form.url_labels {
                     let mut label = String::new();
@@ -341,9 +339,7 @@ fn flat(context: &mut Context, nodes: &[Node], cell: bool) {
             }
             Kind::Break => context.writer().push("\n"),
             Kind::Link { url, title, .. } => {
-                if title.is_some() {
-                    context.report(Feature::LinkTitle, node.range);
-                }
+                omit_link_title(context, title.as_deref(), node.range);
                 let href = href(url);
                 let mut label = String::new();
                 super::label(&node.children, &mut label, true);
@@ -477,24 +473,39 @@ fn escaped_ordered(line: &str) -> bool {
 fn neutralise(context: &mut Context, mark: usize) {
     let form = form(context);
     let writer = context.writer();
-    let lines = writer.lines(mark);
-    for line in lines.into_iter().rev() {
-        let offset = line.start - mark;
-        let bytes = &writer.since(mark).as_bytes()[offset..offset + line.len()];
-        let before = &writer.since(0)[..line.start];
-        let column = before[before.rfind('\n').map_or(0, |at| at + 1)..].chars().count();
+    let text = writer.since(0);
+    let mut edits = writer.content_lines(mark).filter_map(|line| {
+        let bytes = &text.as_bytes()[line.clone()];
         if form.neutralised.contains(&LineStart::Indented)
-            && let Some((length, spaces)) = indented(bytes, column)
+            && let Some((length, spaces)) = indented(bytes, &text[..line.start])
         {
-            writer.edit(|text| text.replace_range(line.start..line.start + length, &"\u{a0}".repeat(spaces)));
-        } else if let Some(at) = neutral(form, bytes) {
-            writer.insert(line.start + at, "\\");
+            return Some((line.start..line.start + length, spaces));
         }
+        let at = line.start + neutral(form, bytes)?;
+        Some((at..at, 0))
+    });
+    let Some(first) = edits.next() else { return };
+    let start = first.0.start;
+    let mut out = String::with_capacity((text.len() - start).min(512));
+    let mut end = start;
+    for (range, spaces) in std::iter::once(first).chain(edits) {
+        out.push_str(&text[end..range.start]);
+        if spaces == 0 {
+            out.push('\\');
+        } else {
+            out.extend(std::iter::repeat_n('\u{a0}', spaces));
+        }
+        end = range.end;
     }
+    writer.edit(|text| text.replace_range(start..end, &out));
 }
 
-fn indented(line: &[u8], column: usize) -> Option<(usize, usize)> {
+fn indented(line: &[u8], before: &str) -> Option<(usize, usize)> {
     let length = line.iter().take_while(|&&byte| byte == b' ' || byte == b'\t').count();
+    if length == 0 {
+        return None;
+    }
+    let column = before[before.rfind('\n').map_or(0, |at| at + 1)..].chars().count();
     let end =
         line[..length].iter().fold(column, |at, &byte| at + if byte == b'\t' { TAB_SIZE - at % TAB_SIZE } else { 1 });
     let columns = end - column;

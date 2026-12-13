@@ -1,11 +1,14 @@
 use super::limits::{Alt, CodePoints, Limit, Text, limit};
 use super::markdown::{DISCORD_FORM, DISCORD_RULES, SLACK_FORM, SLACK_RULES};
 use super::plain::BODY;
-use super::{ALT_REFUSED, Rules, rule};
+use super::{
+    ALT_REFUSED, ALT_TRUNCATED, MEDIA_COUNT, MEDIA_CUT, MEDIA_DUPLICATE, MEDIA_MISSING, MEDIA_SPLIT, Rules,
+    SPOILER_OMITTED, rule,
+};
 use crate::document::Layout;
 use crate::forms::blocks::RENDERER;
 use crate::measure::Placement;
-use crate::project::Class::{Approximated, Blocked, Omitted, TextualFallback};
+use crate::project::Class::{Approximated, Blocked, TextualFallback};
 use crate::project::{
     BlocksForm, Ceiling, Condition, Feature, Form, Format, Normalization, Rule, Search, Spoilers, Target, Unplaced,
     When,
@@ -38,14 +41,15 @@ const fn media(unplaced: &'static str) -> Rule {
         class: Approximated,
         reason: unplaced,
         conditions: &[
-            Condition { when: When::Group, class: Approximated, reason: "media_group_split" },
-            Condition { when: When::Cut, class: Approximated, reason: "media_after_cut" },
-            Condition { when: When::Truncated, class: Approximated, reason: "media_alt_truncated" },
+            MEDIA_SPLIT,
+            MEDIA_CUT,
+            ALT_TRUNCATED,
             ALT_REFUSED,
-            Condition { when: When::Spoiler, class: Omitted, reason: "media_spoiler_omitted" },
-            Condition { when: When::Count, class: Omitted, reason: "media_count_exceeded" },
-            Condition { when: When::Missing, class: Omitted, reason: "media_missing" },
+            SPOILER_OMITTED,
+            MEDIA_COUNT,
+            MEDIA_MISSING,
             Condition { when: When::Blocks, class: Blocked, reason: "blocks_too_many" },
+            MEDIA_DUPLICATE,
         ],
     }
 }
@@ -64,7 +68,7 @@ static DISCORD_FORM_BLOCKS: BlocksForm = BlocksForm {
 
 pub static DISCORD: Target = blocks(
     "discord-blocks",
-    rules!(Rules { media: media("media_as_file"), ..DISCORD_RULES }),
+    rules!(DISCORD_FORM_BLOCKS.text => Rules { media: media("media_as_file"), ..DISCORD_RULES }),
     &DISCORD_FORM_BLOCKS,
     &[limit(Text, CodePoints, 4000), limit(Alt, CodePoints, 1024)],
 );
@@ -83,7 +87,7 @@ static SLACK_FORM_BLOCKS: BlocksForm = BlocksForm {
 
 pub static SLACK: Target = blocks(
     "slack-blocks",
-    rules!(Rules { media: media("media_attached"), ..SLACK_RULES }),
+    rules!(SLACK_FORM_BLOCKS.text => Rules { media: media("media_attached"), ..SLACK_RULES }),
     &SLACK_FORM_BLOCKS,
     &[limit(Text, CodePoints, 12000), limit(Alt, CodePoints, 2000)],
 );

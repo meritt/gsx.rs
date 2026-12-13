@@ -20,6 +20,12 @@ public enum GSX {
 
     public static let version = String(cString: gsx_version())
 
+    private static let compatibility = Result { () throws(InternalError) in
+        guard version == packageVersion else {
+            throw InternalError(message: "GSX native version mismatch: expected \(packageVersion), loaded \(version)")
+        }
+    }
+
     public static let mediaIdMaximumBytes = Int(GSX_MEDIA_ID_MAX_BYTES)
     public static let mediaIdPattern = GSX_MEDIA_ID_PATTERN
     public static let mediaGroupMinimumCount = Int(GSX_MEDIA_GROUP_MIN)
@@ -35,6 +41,7 @@ public enum GSX {
     }
 
     private static let listing = Result { () throws -> [Target] in
+        try compatibility.get()
         let json = try call("gsx_targets") { error in gsx_targets(&error) }
         return try JSONDecoder().decode(Listing.self, from: Data(json.utf8)).targets
     }
@@ -52,6 +59,7 @@ public enum GSX {
     }
 
     public static func parseJSON(_ text: String, media: [Media] = []) throws(InternalError) -> String {
+        try compatibility.get()
         var text = text
         return try withMedia(media) { (entries, count) throws(InternalError) -> String in
             try call("gsx_parse") { error in
@@ -73,6 +81,7 @@ public enum GSX {
     }
 
     public static func serializeJSON(_ text: String, media: [Media] = []) throws(InternalError) -> String {
+        try compatibility.get()
         var text = text
         return try withMedia(media) { (entries, count) throws(InternalError) -> String in
             try call("gsx_serialize") { error in
@@ -98,6 +107,7 @@ public enum GSX {
     public static func projectJSON(
         _ text: String, target: String, facts: Facts = Facts(), media: [Media] = []
     ) throws(InternalError) -> String {
+        try compatibility.get()
         guard facts.mediaCount >= 0 else {
             throw InternalError(message: "facts.mediaCount \(facts.mediaCount) is negative")
         }

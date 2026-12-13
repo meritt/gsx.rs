@@ -102,7 +102,54 @@ try {
   if (error.message !== 'item 0 id is not a media ID') throw error;
 }
 
+const tiktok = (facts) => gsx.projectJSON('Video', 'tiktok-plain', facts);
+const image = tiktok({ media: 'image' });
+assert.notEqual(image, tiktok({}));
+assert.notEqual(image, tiktok({ media: 'video' }));
+assert.equal(tiktok({ media: ['image'] }), image);
+assert.equal(tiktok({ media: null }), tiktok({}));
+assert.equal(tiktok({ media: undefined }), tiktok({}));
+
+const mediaError = {
+  name: 'TypeError', message: "facts.media must be 'image', 'video', 'gif', 'audio', null or undefined",
+};
+assert.throws(() => tiktok({ media: 'unknown' }), mediaError);
+assert.throws(() => tiktok({ media: ['image', 'video'] }), mediaError);
+assert.throws(() => tiktok({ media: 'constructor', placement: 'unknown' }), mediaError);
+assert.throws(() => gsx.projectJSON('Video', 42, { media: 'unknown' }), {
+  name: 'TypeError', message: 'target must be a well-formed string',
+});
+assert.throws(() => gsx.projectJSON('Video', 'missing', { media: 'unknown' }), mediaError);
+
+const telegram = (placement) => gsx.projectJSON('Video', 'telegram-html', { placement });
+assert.notEqual(telegram('story'), telegram('post'));
+assert.equal(telegram(['story']), telegram('story'));
+const limited = (overflow) => gsx.projectJSON('Video', 'x-plain', { maxCharacters: 3, overflow });
+assert.notEqual(limited('thread'), limited('truncate'));
+assert.equal(limited(['thread']), limited('thread'));
+const inline = (format) => gsx.projectJSON('::media{id="a"}', 'telegram-html-rich', {
+  items: [{ id: 'a', format, spoiler: false, inline: true }],
+}, [{ id: 'a' }]);
+assert.notEqual(inline('image'), inline('video'));
+assert.equal(inline(['image']), inline('image'));
+
+let mediaReads = 0;
+assert.equal(tiktok({
+  get media() { return ++mediaReads === 1 ? 'image' : 'video'; },
+}), image);
+assert.equal(mediaReads, 1);
+
 const item = { id: 'a', format: 'image' };
+const plain = gsx.targets().find(({ name }) => name === 'x-plain');
+const media = plain.features.find(({ feature }) => feature === 'media');
+const duplicate = media.conditions.find(({ when }) => when === 'duplicate');
+assert.ok(duplicate, 'missing duplicate media warning');
+assert.equal(duplicate.class, 'omitted');
+const repeated = gsx.project('Trip', plain.name, { items: [item, item] });
+assert.ok(repeated.changes.some((change) =>
+  change.feature === media.feature && change.class === duplicate.class && change.reason === duplicate.reason
+), 'duplicate media warning differs from the catalog');
+
 const one = gsx.projectJSON('', 'x-plain', { items: [item] });
 const long = Array(1025).fill(item);
 long[Symbol.iterator] = function* () { yield item; };
@@ -167,6 +214,12 @@ async function* records() {
   }
 }
 
+function checkParseError(error, wire) {
+  if (!(error instanceof gsx.ParseError)) throw error;
+  const { code, range, details } = error;
+  assert.deepEqual({ code, range, details }, wire.error);
+}
+
 async function* replay() {
   for await (const record of records()) {
     if (record.targets) {
@@ -194,17 +247,14 @@ async function* replay() {
 
     try {
       if (target) {
-        const { diagnostics } = gsx.project(markdown, target, facts, media);
-        if (!wire.projection) throw new Error(`project returned a projection for ${json}`);
-        if (JSON.stringify(diagnostics) !== JSON.stringify(gsx.parse(markdown, media).diagnostics)) {
-          throw new Error(`project diagnostics differ from parse for ${json}`);
-        }
+        const projection = gsx.project(markdown, target, facts, media);
+        assert.deepEqual({ projection }, wire);
+        assert.deepEqual(projection.diagnostics, gsx.parse(markdown, media).diagnostics);
       } else {
-        gsx.parse(markdown, media);
-        if (!wire.document) throw new Error(`parse returned a document for ${json}`);
+        assert.deepEqual({ document: gsx.parse(markdown, media) }, wire);
       }
     } catch (error) {
-      if (!(error instanceof gsx.ParseError) || error.code !== wire.error?.code) throw error;
+      checkParseError(error, wire);
     }
 
     yield json + '\n';
@@ -214,9 +264,9 @@ async function* replay() {
       const wire = JSON.parse(serialized);
 
       try {
-        if (gsx.serialize(markdown, media) !== wire.serialized) throw new Error(`serialize differs for ${serialized}`);
+        assert.deepEqual({ serialized: gsx.serialize(markdown, media) }, wire);
       } catch (error) {
-        if (!(error instanceof gsx.ParseError) || error.code !== wire.error?.code) throw error;
+        checkParseError(error, wire);
       }
 
       yield serialized + '\n';

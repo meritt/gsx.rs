@@ -352,6 +352,7 @@ export type When =
   | 'cut'
   | 'inline'
   | 'missing'
+  | 'duplicate'
   | 'count'
   | 'spoiler'
   | 'truncated'
@@ -379,6 +380,7 @@ export interface MediaCapabilities {
 }
 
 export declare class ParseError extends Error {
+  constructor(error: WireError);
   readonly code: Code;
   readonly range: Range | null;
   readonly details: Details;

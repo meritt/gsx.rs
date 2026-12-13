@@ -59,6 +59,10 @@ fn longest_sequence(text: &[u8]) -> usize {
     0
 }
 
+fn plain(char: char) -> bool {
+    ('\u{100}'..'\u{2000}').contains(&char)
+}
+
 pub(super) fn presentation(char: char) -> bool {
     contains(&EMOJI_PRESENTATION, char)
 }
@@ -66,6 +70,9 @@ pub(super) fn presentation(char: char) -> bool {
 pub(super) fn rgi_prefix(text: &str) -> usize {
     let mut chars = text.chars();
     let Some(first) = chars.next() else { return 0 };
+    if plain(first) {
+        return 0;
+    }
     if chars.next().is_some_and(continues) {
         let end = text.char_indices().nth(RGI_LONGEST).map_or(text.len(), |(at, _)| at);
         let length = longest_sequence(&text.as_bytes()[..end]);
@@ -74,4 +81,15 @@ pub(super) fn rgi_prefix(text: &str) -> usize {
         }
     }
     if contains(&RGI_SINGLE, first) { first.len_utf8() } else { 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RGI_SEQUENCES, RGI_SINGLE, contains, plain};
+
+    #[test]
+    fn no_emoji_starts_with_a_plain_character() {
+        assert!(RGI_SEQUENCES.lines().filter_map(|sequence| sequence.chars().next()).all(|first| !plain(first)));
+        assert!(('\0'..'\u{3000}').filter(|&char| plain(char)).all(|char| !contains(&RGI_SINGLE, char)));
+    }
 }

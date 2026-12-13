@@ -95,14 +95,6 @@ pub fn resolve(tokenizer: &mut Tokenizer) -> Option<Subresult> {
         close = next_index;
     }
 
-    let mut index = 0;
-    while index < sequences.len() {
-        let sequence = &sequences[index];
-        tokenizer.events[sequence.index].name = Name::Data;
-        tokenizer.events[sequence.index + 1].name = Name::Data;
-        index += 1;
-    }
-
     tokenizer.map.consume(&mut tokenizer.events);
     None
 }
@@ -149,6 +141,7 @@ fn get_sequences(tokenizer: &mut Tokenizer) -> Vec<Sequence> {
                     marker,
                 });
             }
+            tokenizer.events[index].name = Name::Data;
         } else if enter.kind == Kind::Enter {
             stack.push(index);
         } else {
@@ -161,18 +154,8 @@ fn get_sequences(tokenizer: &mut Tokenizer) -> Vec<Sequence> {
     sequences
 }
 
-#[allow(clippy::too_many_lines)]
 fn match_sequences(tokenizer: &mut Tokenizer, sequences: &mut Vec<Sequence>, open: usize, close: usize) -> usize {
-    let mut next = close;
-
     let take = if sequences[open].size > 1 && sequences[close].size > 1 { 2 } else { 1 };
-
-    let mut between = open + 1;
-
-    while between < close {
-        sequences[between].open = false;
-        between += 1;
-    }
 
     let (group_name, seq_name, text_name) = if sequences[open].marker == b'~' {
         (Name::GfmStrikethrough, Name::GfmStrikethroughSequence, Name::GfmStrikethroughText)
@@ -215,19 +198,21 @@ fn match_sequences(tokenizer: &mut Tokenizer, sequences: &mut Vec<Sequence>, ope
     );
 
     if sequences[close].size == 0 {
-        sequences.remove(close);
         tokenizer.map.add(close_index, 2, vec![]);
     } else {
         tokenizer.events[close_index].point = sequences[close].start_point;
     }
 
     if sequences[open].size == 0 {
-        sequences.remove(open);
         tokenizer.map.add(open_index, 2, vec![]);
-        next -= 1;
     } else {
         tokenizer.events[open_index + 1].point = sequences[open].end_point;
     }
 
-    next
+    let start = open + usize::from(sequences[open].size != 0);
+    let end = close + usize::from(sequences[close].size == 0);
+    if start < end {
+        sequences.drain(start..end);
+    }
+    start
 }

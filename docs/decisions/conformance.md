@@ -35,7 +35,7 @@ Media directives occupy top-level blocks, separated from non-media blocks by a b
 
 CRLF and CR normalize to LF. Source ranges still address the original input. A leading BOM is skipped but remains counted in offsets. All range conventions are defined in [bindings.md](bindings.md#wire-format). `Document::source(range)` returns a range's original spelling and `Document::point(offset)` its line and column; both clamp to the document, reading an offset past the end as the end and a range whose start follows its end as empty at its end.
 
-The tokenizer bounds link-destination parentheses at 32 levels (`LK08`). Link text longer than 999 bytes matches no definition as a shortcut or collapsed reference, the same bound definitions and full references have. A task checkbox needs content on its line or a continuation and opens only a paragraph (`K05`, `K09`, `K11`). The paired delimiters `~`, `=`, `+`, `|` are excluded from punctuation when computing `*` and `_` flanking (`A08`, `A09`). Table spoiler handling runs inside the table grammar.
+The tokenizer bounds link-destination parentheses at 32 levels (`LK08`). A reference label is limited to 999 bytes. Definitions and full references do not count line endings or the indentation after them, while collapsed and shortcut references count every byte. A task checkbox needs content on its line or a continuation and opens only a paragraph (`K05`, `K09`, `K11`). The paired delimiters `~`, `=`, `+`, `|` are excluded from punctuation when computing `*` and `_` flanking (`A08`, `A09`). Table spoiler handling runs inside the table grammar.
 
 | Boundary case | Resolution |
 | --- | --- |
@@ -67,6 +67,8 @@ Exceeding a budget rejects the document with the affected source range. Values a
 | `documentMathLiterals` | 1024 | Math spans |
 | `documentPairedDelimiters` | 1024 | Matched underline, highlight and spoiler pairs |
 | `documentTableCells` | 8192 | Cells, each row counted at least at the header width |
+
+Text tokenized separately, such as a `::time` label, has its own block counters.
 
 Input size is checked first, before encoding validation at a binding boundary: UTF-16 units are counted from UTF-8 lead bytes, two for a four-byte lead, so an oversized input is rejected without being decoded, and its range ends at the input's length in those units, saturating at 2³² − 1. Lines are checked before tokenization. Container depth is bounded while opening containers; inline tokenization bounds attention and labels, leaving later delimiters as text while recording the exceeded budget. Final event validation enforces the remaining limits and rejects any recorded overflow. The [corpus](../../testdata/corpus) pins syntax and diagnostic results; [repository checks](../../AGENTS.md#corpus) define regeneration and acceptance.
 

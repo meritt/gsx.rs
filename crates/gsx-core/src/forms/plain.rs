@@ -1,4 +1,4 @@
-use super::{closing_bidi, label, language, math_block, media, spelled, underlined, wrapper};
+use super::{closing_bidi, label, language, math_block, media, omit_link_title, spelled, underlined, wrapper};
 use crate::document::{Kind, Node};
 use crate::project::links::{self, bluesky::visible};
 use crate::project::{CELL, Class, Context, Feature, QUOTE, Renderer, Style, When, date_refusal, href, marker};
@@ -12,14 +12,16 @@ pub fn blocks(context: &mut Context, nodes: &[Node]) {
             context.report_media(node);
             continue;
         }
-        if context.done() {
+        if context.stop_before(node) {
             continue;
         }
         if after.is_some() {
             context.break_before(after, node);
         }
         after = Some(node.range.end);
+        let mark = context.writer().mark();
         block(context, node);
+        context.finish_title_node(mark, node);
     }
 }
 
@@ -87,7 +89,7 @@ fn block(context: &mut Context, node: &Node) {
                 context.report(Feature::TaskList, node.range);
             }
             for (index, item) in node.children.iter().enumerate() {
-                if context.done() {
+                if context.stop_before(item) {
                     break;
                 }
                 if index > 0 {
@@ -107,11 +109,11 @@ fn block(context: &mut Context, node: &Node) {
         Kind::Table { .. } => {
             context.report(Feature::Table, node.range);
             for (index, row) in node.children.iter().enumerate() {
-                if context.done() {
+                if context.stop_before(row) {
                     break;
                 }
                 if index > 0 {
-                    context.writer().push("\n");
+                    context.line_break(node.children[index - 1].range.end, row.range.start, 1);
                 }
                 for (index, cell) in row.children.iter().enumerate() {
                     if index > 0 {
@@ -136,7 +138,7 @@ fn contains_entity(nodes: &[Node]) -> bool {
 
 pub fn inline(context: &mut Context, nodes: &[Node]) {
     for node in nodes {
-        if context.done() {
+        if context.stop_before(node) {
             break;
         }
         match &node.kind {
@@ -153,16 +155,14 @@ pub fn inline(context: &mut Context, nodes: &[Node]) {
                 context.report(Feature::Math, node.range);
                 context.leaf_with(node, value, spelled);
             }
-            Kind::Break => context.writer().push("\n"),
+            Kind::Break => context.line_break(node.range.start, node.range.end, 1),
             Kind::Link { url, title, .. } => {
                 let href = href(url);
                 let mut text = String::new();
                 label(&node.children, &mut text, false);
                 let bare = !context.contains_cut(node) && links::accepted(&text).is_some_and(|label| label == href);
                 if context.declared(Feature::Link) {
-                    if title.is_some() {
-                        context.report(Feature::LinkTitle, node.range);
-                    }
+                    omit_link_title(context, title.as_deref(), node.range);
                     let mark = context.writer().mark();
                     context.within_link(|context| inline(context, &node.children));
                     match context.native(Feature::Link) {
@@ -183,9 +183,7 @@ pub fn inline(context: &mut Context, nodes: &[Node]) {
                 let admitted = context.admit(&href);
                 let when = if admitted { bare.then_some(When::LabelIsHref) } else { Some(When::Count) };
                 context.report_when(Feature::Link, Some(node.range), when);
-                if title.is_some() {
-                    context.report(Feature::LinkTitle, node.range);
-                }
+                omit_link_title(context, title.as_deref(), node.range);
                 if !admitted {
                     context.within_link(|context| inline(context, &node.children));
                     continue;
@@ -235,10 +233,12 @@ pub fn inline(context: &mut Context, nodes: &[Node]) {
                     context.styled(style, None, feature, node, |context| inline(context, &node.children));
                 }
                 Some(feature) => {
+                    let mark = context.writer().mark();
                     context.report(feature, node.range);
                     if context.class(feature) != Class::Omitted {
                         inline(context, &node.children);
                     }
+                    context.finish_title_node(mark, node);
                 }
                 None => inline(context, &node.children),
             },

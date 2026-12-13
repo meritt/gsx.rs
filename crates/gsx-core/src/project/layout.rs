@@ -13,18 +13,16 @@ pub const QUOTE: &str = "› ";
 pub const CELL: &str = " | ";
 pub const ELLIPSIS: &str = "…";
 
-const LINKEDIN_ESCAPED: u128 = escaped(b"|{}@[]()<>#\\*_~");
-const HTML_ESCAPED: u128 = escaped(b"&<>");
-const ANGLE_ESCAPED: u128 = escaped(b"<>");
-
-const fn escaped(set: &[u8]) -> u128 {
-    let mut mask = 0;
+pub(super) fn markup(text: &str) -> Option<usize> {
+    let marks = |byte: u8| u8::from(byte == b'&') | u8::from(byte == b'<') | u8::from(byte == b'>');
+    let bytes = text.as_bytes();
     let mut at = 0;
-    while at < set.len() {
-        mask |= 1 << set[at];
-        at += 1;
+    while let Some(chunk) = bytes.get(at..at + 16)
+        && chunk.iter().fold(0, |any, &byte| any | marks(byte)) == 0
+    {
+        at += 16;
     }
-    mask
+    bytes[at..].iter().position(|&byte| marks(byte) != 0).map(|found| at + found)
 }
 
 pub(super) fn within(span: &mut Span<usize>, kept: &Span<usize>) -> bool {
@@ -82,7 +80,8 @@ pub(super) struct Origin {
 pub struct Written {
     pub text: String,
     pub links: Vec<Span<usize>>,
-    pub replaced: Vec<Range>,
+    pub replaced: Vec<(Range, usize)>,
+    body_offset: usize,
     pub styled: Vec<Styled>,
     pub prefixes: Vec<Span<usize>>,
     pub eligible: Vec<Span<usize>>,
@@ -93,7 +92,12 @@ pub struct Written {
 
 impl Written {
     pub fn trim_lines(&mut self) -> Span<usize> {
-        let kept = lines(&self.text);
+        let removed = std::mem::take(&mut self.body_offset);
+        let mut kept = lines(&self.text);
+        if removed > 0 {
+            let rest = &self.text[removed.min(kept.end)..kept.end];
+            kept.start = kept.end - rest.trim_start().len();
+        }
         if kept.len() == self.text.len() {
             return kept;
         }
@@ -143,6 +147,10 @@ impl Writer {
         }
     }
 
+    pub(super) fn start_body(&mut self, offset: usize) {
+        self.out.body_offset = offset;
+    }
+
     pub fn source(&mut self, range: Range) {
         self.source = Some(range);
     }
@@ -174,16 +182,16 @@ impl Writer {
             return;
         }
         self.begin();
-        let escaped = match self.escape {
-            Escape::None => 0,
-            Escape::LinkedIn => LINKEDIN_ESCAPED,
-            Escape::Html | Escape::HtmlBreaks => HTML_ESCAPED,
-            Escape::Angle => ANGLE_ESCAPED,
+        let escape = self.escape;
+        let linkedin =
+            |byte| matches!(byte, b'(' | b')' | b'*' | b'#' | b'<' | b'>' | b'@' | b'['..=b']' | b'_' | b'{'..=b'~');
+        let next = |rest: &str| match escape {
+            Escape::None => None,
+            Escape::LinkedIn => rest.bytes().position(linkedin),
+            _ => markup(rest),
         };
         let mut rest = line;
-        while escaped != 0
-            && let Some(at) = rest.bytes().position(|byte| byte.is_ascii() && (escaped >> byte) & 1 == 1)
-        {
+        while let Some(at) = next(rest) {
             self.out.text.push_str(&rest[..at]);
             let byte = rest.as_bytes()[at];
             if self.escape == Escape::LinkedIn && byte == b'#' && self.hashtag(&rest[at + 1..]) {
@@ -279,21 +287,20 @@ impl Writer {
     }
 
     pub fn lines(&self, mark: usize) -> Vec<Span<usize>> {
-        let text = &self.out.text;
+        self.content_lines(mark).collect()
+    }
+
+    pub(crate) fn content_lines(&self, mark: usize) -> impl Iterator<Item = Span<usize>> + '_ {
         let first = self.out.prefixes.partition_point(|span| span.start < mark);
         let mut prefixes = self.out.prefixes[first..].iter().peekable();
-        let mut lines = vec![];
         let mut start = mark;
-        loop {
-            let end = text[start..].find('\n').map_or(text.len(), |at| start + at);
+        self.out.text[mark..].split('\n').map(move |line| {
+            let end = start + line.len();
             while prefixes.next_if(|span| span.start < start).is_some() {}
             let content = prefixes.next_if(|span| span.start == start).map_or(start, |span| span.end.min(end));
-            lines.push(content..end);
-            if end == text.len() {
-                return lines;
-            }
             start = end + 1;
-        }
+            content..end
+        })
     }
 
     pub fn group(&mut self, mark: usize) {
@@ -421,9 +428,10 @@ impl Writer {
             (Escape::Angle, '<' | '>') => {
                 text.push(if char == '<' { '‹' } else { '›' });
                 if let Some(source) = self.source
-                    && self.out.replaced.last() != Some(&source)
+                    && text.len() > self.out.body_offset
+                    && self.out.replaced.last().is_none_or(|&(range, _)| range != source)
                 {
-                    self.out.replaced.push(source);
+                    self.out.replaced.push((source, text.len()));
                 }
             }
             _ => text.push(char),
@@ -436,5 +444,33 @@ pub(crate) fn blank(char: char) -> bool {
 }
 
 pub fn single_line(text: &str) -> String {
-    text.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+    collapse_words(text, 0, &mut [])
+}
+
+pub(super) fn collapse_words(text: &str, start: usize, replacements: &mut [(Range, usize)]) -> String {
+    let mut positions = replacements.iter_mut().peekable();
+    let mut line = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start_matches(blank);
+        if rest.is_empty() {
+            return line;
+        }
+        let mut spaced = false;
+        let end = rest.find(|char| {
+            let again = spaced;
+            spaced = blank(char);
+            spaced && (again || char != ' ')
+        });
+        let words = rest[..end.unwrap_or(rest.len())].trim_end_matches(' ');
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        let from = start + text.len() - rest.len();
+        while let Some((_, end)) = positions.next_if(|(_, end)| *end <= from + words.len()) {
+            *end = line.len() + (*end - from);
+        }
+        line.push_str(words);
+        rest = &rest[words.len()..];
+    }
 }

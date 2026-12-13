@@ -4,7 +4,7 @@ use gsx_core::document::{Code, Details, Document, Error, Limit, Media, Range, pa
 use gsx_core::project::links::bluesky::{Autolink, autolinks};
 use gsx_core::project::{
     Block, Boundary, Change, Class, Facts, Feature, FieldName, Format, MediaFact, MediaKind, Options, Overflow, Part,
-    Placement, Projection, Style, Target, Unit, project, project_with,
+    Placement, Projection, Slot, Style, Target, Unit, project, project_checked, project_with,
 };
 use gsx_core::serialize::serialize;
 use gsx_core::targets::{TARGETS, target};
@@ -137,7 +137,7 @@ fn projects_long_whitespace_free_runs() {
 #[test]
 #[ignore = "run cargo test-scaling"]
 fn timing_projects_whitespace_free_runs() {
-    for pattern in WHITESPACE_FREE {
+    for pattern in WHITESPACE_FREE.into_iter().chain(["xwww."]) {
         let documents = repeat_pair(pattern, WHITESPACE_FREE_SIZES).map(|markdown| parse(&markdown, &[]).unwrap());
         for target in TARGETS {
             measure_projections(&documents, target, &Facts::default(), &WHITESPACE_FREE_OPTIONS, 10, pattern);
@@ -450,6 +450,53 @@ fn long_alt(length: usize) -> String {
 }
 
 #[test]
+fn alt_prefers_nearby_word_boundaries_and_keeps_whole_graphemes() {
+    let prefix = format!("A {}ab", "🦊".repeat(15));
+    let long = format!("{prefix}e\u{301}nd");
+    for (alt, limit, expected) in [
+        ("Red fox, asleep", 11, "Red fox…"),
+        ("#abc#defghijklmnop", 5, "#abc…"),
+        ("#abc\u{d4e}#defghijklmnop", 5, "…"),
+        ("#abc\u{d4e}#def\u{d4e}#ghijklmnop", 10, "…"),
+        ("Red https://a.com/\u{600}, asleep", 21, "Red https://a.com/ …"),
+        ("Red fox! Run", 8, "Red fox…"),
+        ("Red fox! Run", 9, "Red fox!…"),
+        (&long, 19, "A…"),
+        (&long, 21, &format!("{prefix}…")),
+        ("Red \u{600}, asleep", 9, "Red…"),
+        ("Red \u{600} asleep", 9, "Red…"),
+        ("Red blue\u{600}, asleep", 9, "Red…"),
+        ("Red blue\u{600} asleep", 9, "Red…"),
+        ("Red\u{600}\u{600}, asleep", 9, "Red…"),
+        ("Red \u{600},\u{600} asleep", 9, "Red…"),
+        ("Red \u{600},", 6, "Red \u{600},"),
+    ] {
+        let items = [image_item(alt, false)];
+        let facts = Facts { description_limit: Some(limit), ..image_facts(&items) };
+        let projection = run("mastodon-plain", "Photo", &facts);
+        assert_eq!(projection.items[0].alt.as_deref(), Some(expected), "{alt} at {limit}");
+        let measured = projection.measurements.iter().find(|m| m.field == FieldName::Alt).unwrap();
+        assert_eq!(
+            (measured.unit, measured.value, measured.maximum),
+            (Unit::CodePoints, expected.chars().count(), Some(limit as usize))
+        );
+    }
+}
+
+#[test]
+fn bluesky_alt_fits_both_grapheme_and_byte_limits() {
+    let emoji = "👩‍💻";
+    let fitting_emoji = (20_000 - "…".len()) / emoji.len();
+    for (grapheme, kept) in [("e\u{301}", 1999), (emoji, fitting_emoji)] {
+        let alt = grapheme.repeat(2001);
+        let items = [image_item(&alt, false)];
+        let projection = run(BLUESKY, "Photo", &image_facts(&items));
+        let expected = format!("{}…", grapheme.repeat(kept));
+        assert_eq!(projection.items[0].alt.as_deref(), Some(expected.as_str()));
+    }
+}
+
+#[test]
 fn fits_alt_for_every_placement() {
     let document = parse(&repeated_alt_markdown(), &[]).unwrap();
     for length in ALT_SIZES {
@@ -555,6 +602,26 @@ fn tiktok_photo_takes_title_from_heading() {
     assert_eq!(text(&projection, FieldName::Title), "Trip");
     assert_eq!(text(&projection, FieldName::Text), "Day one");
     assert!(reasons(&projection).contains(&(Class::Approximated, Feature::Heading, "heading_became_title")));
+}
+
+#[test]
+fn discarded_title_suffix_stops_before_the_retained_body() {
+    let document = parse(&format!("# {}\n\nBody", "x".repeat(101)), &[]).unwrap();
+    let facts = Facts { media: Some(MediaKind::Image), ..Facts::default() };
+    let cuts = [("youtube-plain", FieldName::Description, 99), ("tiktok-plain", FieldName::Text, 89)].map(
+        |(name, body, kept)| {
+            let projection = project(&document, target(name).unwrap(), &facts);
+            let cut = projection.changes.iter().find(|c| c.reason == "text_truncated").unwrap();
+            assert_eq!(text(&projection, body), "Body");
+            assert_eq!(text(&projection, FieldName::Title), format!("{}…", "x".repeat(kept)));
+            assert!(cut.truncated.unwrap().exact);
+            (cut.field, cut.range.unwrap())
+        },
+    );
+    assert_eq!(
+        cuts,
+        [(FieldName::Title, Range { start: 101, end: 103 }), (FieldName::Title, Range { start: 91, end: 103 })]
+    );
 }
 
 #[test]
@@ -746,6 +813,27 @@ fn mastodon_fits_against_the_full_weight_before_reporting_measurements() {
 }
 
 #[test]
+fn mastodon_threads_measure_each_part_joined_to_the_warning() {
+    for (warning, body, maximum, reserved, expected) in [
+        ("CW \u{600} ", "\u{301}a b", 5, 0, [("\u{301}a", 5), ("b", 5)]),
+        ("CW https://a.co ", "\u{301}a b", 5, 0, [("\u{301}a", 5), ("b", 5)]),
+        ("CW https://a.co?x=\u{a0}", "foo abc", 4, 0, [("foo", 3), ("abc", 3)]),
+        ("C ", "https://example.com/ a b", u32::MAX, u32::MAX, [("…", 3), ("a b", 5)]),
+    ] {
+        let facts = Facts {
+            spoiler_text: Some(warning),
+            max_characters: Some(maximum),
+            characters_reserved_per_url: Some(reserved),
+            ..thread_facts()
+        };
+        let projection = run("mastodon-plain", body, &facts);
+        assert!(!projection.is_blocked());
+        let parts = projection.parts.iter().map(|part| (part.fields[0].text.as_str(), part.measurements[0].value));
+        assert_eq!(parts.collect::<Vec<_>>(), expected, "{warning:?}");
+    }
+}
+
+#[test]
 fn mastodon_thread_prefixes_compare_the_full_weight() {
     let url = "https://example.com/";
     let input = format!("{url} a b");
@@ -838,6 +926,92 @@ fn attached_media_report_only_listed_items() {
 }
 
 #[test]
+fn repeated_selections_report_one_omission_on_the_publishing_field() {
+    let p = MediaFact { id: "p", format: Format::Image, alt: Some("First"), spoiler: false, inline: true };
+    let q = MediaFact { id: "q", alt: Some("Q"), ..p };
+    let later = MediaFact { alt: Some("Ignored"), spoiler: true, ..p };
+    let document = parse("Title\n\nBody\n\n::media{id=\"p\"}", &[Media { id: "p", cover: None }]).unwrap();
+    for target in TARGETS {
+        let field = if target.name == "youtube-plain" { FieldName::Description } else { FieldName::Text };
+        let warning = Change {
+            feature: Feature::Media,
+            class: Class::Omitted,
+            reason: "media_duplicate_omitted",
+            field,
+            range: None,
+            slot: None,
+            truncated: None,
+        };
+        for (selected, unique) in [(&[p, later][..], &[p][..]), (&[p, p, q, later, q], &[p, q])] {
+            let facts = Facts { media: Some(MediaKind::Video), items: Some(unique), ..Facts::default() };
+            let control = project(&document, target, &facts);
+            let facts = Facts { items: Some(selected), ..facts };
+            let mut projection = project(&document, target, &facts);
+            assert_eq!(project_checked(&document, target, &facts).unwrap(), projection, "{}", target.name);
+            let index = projection
+                .changes
+                .iter()
+                .position(|c| *c == warning)
+                .unwrap_or_else(|| panic!("{} missing {warning:?} in {:?}", target.name, projection.changes));
+            projection.changes.remove(index);
+            assert_eq!(projection, control, "{}", target.name);
+        }
+    }
+}
+
+#[test]
+fn repeated_selections_keep_the_first_attachment_and_its_position() {
+    let p = MediaFact { id: "p", format: Format::Image, alt: Some("First"), spoiler: false, inline: true };
+    let q = MediaFact { id: "q", alt: Some("Q"), ..p };
+    let later = MediaFact { format: Format::Audio, alt: Some("Ignored"), spoiler: true, inline: false, ..p };
+    for items in [[p, q, later], [p, later, q], [p, p, q]] {
+        let facts = Facts { media: Some(MediaKind::Image), media_count: 2, items: Some(&items), ..Facts::default() };
+        for name in ["x-plain", "mastodon-plain", "threads-entities"] {
+            let projection = run(name, "", &facts);
+            let published: Vec<_> = projection
+                .items
+                .iter()
+                .map(|item| (item.reference.as_str(), item.alt.as_deref(), item.spoiler))
+                .collect();
+            assert_eq!(published, [("media:p", Some("First"), false), ("media:q", Some("Q"), false)], "{name}");
+            let measured: Vec<_> = projection.measurements.iter().filter_map(|m| Some((m.item?, m.value))).collect();
+            assert_eq!(measured, [(0, 5), (1, 1)], "{name}");
+            assert!(projection.changes.iter().all(|c| c.class != Class::Blocked && c.slot.is_none()));
+        }
+    }
+}
+
+#[test]
+fn repeated_selection_cannot_request_a_spoiler_for_an_unreferenced_item() {
+    let first = MediaFact { id: "a", format: Format::Image, alt: None, spoiler: false, inline: false };
+    let items = [first, MediaFact { spoiler: true, ..first }];
+    let projection = run("linkedin-plain", "", &Facts { items: Some(&items), ..Facts::default() });
+    assert!(projection.changes.iter().all(|c| c.reason != "media_spoiler_omitted"));
+    assert!(projection.changes.iter().any(|c| c.reason == "text_empty" && c.class == Class::Blocked));
+}
+
+#[test]
+fn omitted_spoiler_belongs_to_the_attached_image_in_the_description() {
+    let document = parse("Hello\n\n::media{id=\"p\"}", &[Media { id: "p", cover: None }]).unwrap();
+    let items = [MediaFact { id: "p", format: Format::Image, alt: None, spoiler: true, inline: false }];
+    for title in [None, Some("Given")] {
+        let facts = Facts { title, items: Some(&items), ..Facts::default() };
+        let projection = project(&document, target("youtube-plain").unwrap(), &facts);
+        assert_eq!(text(&projection, FieldName::Title), title.unwrap_or("Hello"));
+        assert_eq!(text(&projection, FieldName::Description), if title.is_some() { "Hello" } else { "" });
+        let attached = projection.changes.iter().find(|c| c.reason == "media_attached").unwrap();
+        let omitted = projection.changes.iter().find(|c| c.reason == "media_spoiler_omitted").unwrap();
+        assert_eq!(attached.field, FieldName::Description);
+        assert_eq!(document.source(attached.range.unwrap()), r#"::media{id="p"}"#);
+        assert_eq!(omitted.range, attached.range);
+        assert_eq!(omitted.slot, Some(Slot { block: None, item: 0 }));
+        assert_eq!(projection.items[0].reference, "media:p");
+        assert!(!projection.items[0].spoiler);
+        assert_eq!(omitted.field, FieldName::Description);
+    }
+}
+
+#[test]
 fn media_after_the_cut_still_report_their_change() {
     let markdown = format!("{}\n\n::media{{id=\"c\"}}", "word ".repeat(2000));
     let items = [MediaFact { id: "c", format: Format::Image, alt: None, spoiler: false, inline: false }];
@@ -923,6 +1097,25 @@ fn entities(projection: &Projection) -> Vec<(Style, u32, u32, Option<&str>)> {
         .iter()
         .map(|entity| (entity.style, entity.range.start, entity.range.end, entity.value.as_deref()))
         .collect()
+}
+
+#[test]
+fn bluesky_only_retained_tags_suppress_mentions() {
+    let mention = (Style::Mention, 5, 10, Some("a.bc"));
+    let url = Some("https://example.com/");
+    for (markdown, expected) in [
+        ("#tag(@a.bc)", vec![(Style::Tag, 0, 10, Some("tag(@a.bc"))]),
+        ("[#tag](https://example.com)(@a.bc)", vec![(Style::Link, 0, 4, url), mention]),
+        ("`#tag`(@a.bc)", vec![mention]),
+        ("#tag([@a.bc](https://example.com))", vec![(Style::Link, 5, 10, url)]),
+    ] {
+        let projection = run(BLUESKY, markdown, &Facts::default());
+        assert_eq!(text(&projection, FieldName::Text), "#tag(@a.bc)", "{markdown}");
+        assert_eq!(entities(&projection), expected, "{markdown}");
+    }
+    let projection = run(BLUESKY, "Я #тег(@a.bc)! @d.ef", &Facts::default());
+    assert_eq!(text(&projection, FieldName::Text), "Я #тег(@a.bc)! @d.ef");
+    assert_eq!(entities(&projection), [(Style::Tag, 3, 16, Some("тег(@a.bc")), (Style::Mention, 19, 24, Some("d.ef"))]);
 }
 
 #[test]
@@ -1370,6 +1563,33 @@ fn thread_parts_locate_their_source() {
 }
 
 #[test]
+fn link_parts_select_only_their_own_source() {
+    let document = parse("<https://example.com/a>\n\n<https://example.com/b>", &[]).unwrap();
+    let facts = Facts { max_characters: Some(23), ..thread_facts() };
+    for name in ["x-plain", "mastodon-plain"] {
+        let projection = project(&document, target(name).unwrap(), &facts);
+        let [first, second] = projection.parts.as_slice() else { panic!("expected two links") };
+        for (part, link) in [(first, "https://example.com/a"), (second, "https://example.com/b")] {
+            assert_eq!(part.fields[0].text, link);
+            assert_eq!(document.source(part.range).trim_end_matches('\n'), format!("<{link}>"));
+        }
+    }
+}
+
+#[test]
+fn matching_link_label_keeps_its_markup_and_final_line_endings() {
+    let link = "[https://example.com/a](https://example.com/a)\r\n\r\n";
+    let markdown = format!("Hi 😀\r\n\r\n{link}");
+    let document = parse(&markdown, &[]).unwrap();
+    let facts = Facts { max_characters: Some(23), ..thread_facts() };
+    let projection = project(&document, target("mastodon-plain").unwrap(), &facts);
+    let [first, second] = projection.parts.as_slice() else { panic!("expected text and a link") };
+    assert_eq!(document.source(first.range), "Hi 😀");
+    assert_eq!(second.fields[0].text, "https://example.com/a");
+    assert_eq!(document.source(second.range), link);
+}
+
+#[test]
 fn thread_parts_cut_a_long_word_by_graphemes() {
     let markdown = "x".repeat(700);
     let projection = thread("x-plain", &markdown);
@@ -1689,9 +1909,25 @@ fn projects_a_document_at_each_size_limit_through_every_target() {
 
 #[test]
 fn every_output_trims_blank_lines_around_the_content() {
+    fn check<'a>(texts: impl Iterator<Item = &'a str>, context: &str) {
+        let blank = |line: Option<&str>| line.is_none_or(|line| line.trim().is_empty());
+        let mut content = texts.filter(|text| !text.is_empty()).peekable();
+        assert!(content.peek().is_some(), "{context}: missing text");
+        for text in content {
+            assert!(
+                !text.starts_with(['\n', '\r'])
+                    && !text.ends_with(['\n', '\r'])
+                    && !blank(text.lines().next())
+                    && !blank(text.lines().last()),
+                "{context}: {text:?}"
+            );
+        }
+    }
+
     let leads = ["\n", "\n\n\n", "  \n\t\n", "\r\n\r\n", "\u{a0}\n"];
+    let paragraph = "One paragraph.";
     let bodies = [
-        "One paragraph.",
+        paragraph,
         "# Title\n\nFirst paragraph.\n\nSecond paragraph.",
         "- one\n- two\n- three",
         "> quoted\n> lines",
@@ -1699,8 +1935,6 @@ fn every_output_trims_blank_lines_around_the_content() {
     ];
     let items = [MediaFact { id: "m", format: Format::Image, alt: None, spoiler: false, inline: false }];
     let listed = Facts { media: Some(MediaKind::Image), media_count: 1, items: Some(&items), ..Facts::default() };
-    let blank = |line: Option<&str>| line.is_none_or(|line| line.trim().is_empty());
-    let (mut checked, mut parts) = (0, 0);
     for lead in leads {
         for body in bodies {
             let markdown = format!("{lead}{body}{lead}");
@@ -1712,23 +1946,21 @@ fn every_output_trims_blank_lines_around_the_content() {
                             let facts = Facts { overflow, ..base };
                             let projection =
                                 project_with(&document, target, &facts, &Options { search: None, maximum });
-                            parts += projection.parts.len();
-                            let split = projection.parts.iter().flat_map(|part| &part.fields);
-                            let fields = projection.fields.iter().chain(split).map(|field| field.text.as_str());
-                            let blocks = projection.blocks.iter().filter_map(|block| match block {
-                                Block::Text(text) => Some(text.as_str()),
-                                _ => None,
-                            });
-                            for text in fields.chain(blocks).filter(|text| !text.is_empty()) {
-                                assert!(
-                                    !text.starts_with(['\n', '\r'])
-                                        && !text.ends_with(['\n', '\r'])
-                                        && !blank(text.lines().next())
-                                        && !blank(text.lines().last()),
-                                    "{} {overflow:?} {maximum:?} {markdown:?}: {text:?}",
-                                    target.name
-                                );
-                                checked += 1;
+                            let context = format!("{} {overflow:?} {maximum:?} {markdown:?}", target.name);
+                            check(projection.fields.iter().map(|field| field.text.as_str()), &context);
+                            if target.form.blocks().is_some() {
+                                let blocks = projection.blocks.iter().filter_map(|block| match block {
+                                    Block::Text(text) => Some(text.as_str()),
+                                    _ => None,
+                                });
+                                check(blocks, &context);
+                            }
+                            let threaded = overflow == Overflow::Thread && target.threads();
+                            if threaded && body == paragraph && maximum.is_some() {
+                                assert!(projection.parts.len() > 1, "{context}: expected a split");
+                            }
+                            for part in &projection.parts {
+                                check(part.fields.iter().map(|field| field.text.as_str()), &context);
                             }
                         }
                     }
@@ -1736,7 +1968,51 @@ fn every_output_trims_blank_lines_around_the_content() {
             }
         }
     }
-    assert!(checked > 4000 && parts > 500, "{checked} outputs and {parts} thread parts checked");
+}
+
+#[test]
+fn repeated_media_changes_slots_across_a_part_without_attachments() {
+    let media = ["a", "b", "c", "d", "e", "f"].map(|id| Media { id, cover: None });
+    let shared = r#"::media{id="a"}"#;
+    let markdown = format!(
+        "First\n\n{shared}\n\nAlone\n\nThird\n\n::media{{id=\"e\"}}\n\n{shared}\n\nFinal\n\n::media{{id=\"c\"}}"
+    );
+    let document = parse(&markdown, &media).unwrap();
+    let items = [
+        MediaFact { id: "c", ..image_item("longer", false) },
+        MediaFact { id: "f", ..image_item("F", false) },
+        MediaFact { id: "a", ..image_item("shared", false) },
+        MediaFact { id: "e", spoiler: true, ..image_item("EE", false) },
+    ];
+    let facts = Facts {
+        items: Some(&items),
+        max_characters: Some(5),
+        description_limit: Some(4),
+        overflow: Overflow::Thread,
+        ..Facts::default()
+    };
+    let projection = project(&document, target("mastodon-plain").unwrap(), &facts);
+    let [first, empty, third, last] = projection.parts.as_slice() else { panic!("expected four posts") };
+    assert_eq!(projection.items, first.items);
+    assert_eq!(projection.measurements, first.measurements);
+    assert_eq!(third.media, ["e", "a"]);
+    for (part, expected) in [
+        (first, &[("media:f", false), ("media:a", false)][..]),
+        (empty, &[]),
+        (third, &[("media:a", true), ("media:e", true)]),
+        (last, &[("media:c", false)]),
+    ] {
+        let attached: Vec<_> = part.items.iter().map(|item| (item.reference.as_str(), item.spoiler)).collect();
+        assert_eq!(attached, expected);
+    }
+    let measured = |part: &Part| part.measurements.iter().filter_map(|m| Some((m.item?, m.value))).collect::<Vec<_>>();
+    assert_eq!(measured(first), [(0, 1), (1, 4)]);
+    assert_eq!(measured(empty), []);
+    assert_eq!(measured(third), [(0, 4), (1, 2)]);
+    assert_eq!(measured(last), [(0, 4)]);
+    let shortened = caused(&projection, "media_alt_truncated");
+    let slots: Vec<_> = shortened.iter().map(|change| change.slot).collect();
+    assert_eq!(slots, [Some(Slot { block: None, item: 1 }), None]);
 }
 
 #[test]
@@ -1924,6 +2200,377 @@ fn extracted_title_preserves_media_and_body_link_positions() {
     }
 }
 
+fn title_targets() -> [(&'static str, Facts<'static>, FieldName); 2] {
+    let photo = Facts { media: Some(MediaKind::Image), ..Facts::default() };
+    [("youtube-plain", Facts::default(), FieldName::Description), ("tiktok-plain", photo, FieldName::Text)]
+}
+
+#[test]
+fn extracted_line_owns_only_the_visible_title() {
+    for (name, facts, body) in title_targets() {
+        for (input, range, expected) in [
+            (">\n\nTrip\n\nBody", Range { start: 3, end: 7 }, "Body"),
+            (">\r\n\r\nTrip\r\n\r\nBody", Range { start: 5, end: 9 }, "Body"),
+            ("-\n- Trip\n- Body", Range { start: 0, end: 15 }, "– Body"),
+        ] {
+            let document = parse(input, &[]).unwrap();
+            let projection = project(&document, target(name).unwrap(), &facts);
+            let title = caused(&projection, "first_line_became_title")[0];
+            assert_eq!(text(&projection, FieldName::Title), "Trip");
+            assert_eq!((title.field, title.range), (FieldName::Title, Some(range)));
+            assert_eq!(text(&projection, body), expected);
+        }
+
+        let empty = run(name, ">\n\n- **\u{200b}**", &facts);
+        assert_eq!(text(&empty, FieldName::Title), "");
+        assert_eq!(text(&empty, body), "– \u{200b}");
+        for reason in ["bullet_list_as_text", "strong_unwrapped"] {
+            assert_eq!(caused(&empty, reason)[0].field, body);
+        }
+        for (source, reason, owner) in [
+            ("**Trip&#10;**\n**Body**", "strong_unwrapped", FieldName::Title),
+            (">\n\n[**Trip&#10;**](https://a.co)", "strong_unwrapped", FieldName::Title),
+            ("**Trip&#10;more**", "strong_unwrapped", body),
+            ("~~~\nTrip\n\n~~~\n\nBody", "code_block_as_text", FieldName::Title),
+        ] {
+            let projection = run(name, source, &facts);
+            assert_eq!(caused(&projection, reason)[0].field, owner, "{source}");
+        }
+        for prefix in ["", ">\n\n"] {
+            for (tail, expected) in
+                [("Body".to_owned(), "– \n\nBody"), (format!("**#{}**", "x".repeat(5050)), "– \n\n…")]
+            {
+                let projection = run(name, &format!("{prefix}- Trip\n-\n\n{tail}"), &facts);
+                assert_eq!(text(&projection, FieldName::Title), "Trip");
+                assert_eq!(text(&projection, body), expected);
+                let list = projection.changes.iter().find(|c| c.feature == Feature::BulletList).unwrap();
+                assert_eq!(list.field, body);
+            }
+
+            for (quote, expected) in [
+                ("> **Trip**\n> #\n> Body", "› \n› Body"),
+                ("> **Trip**\n> #\n\nBody", "Body"),
+                ("> **Trip**\n> #", ""),
+                ("- **Trip**\n  #", ""),
+            ] {
+                let quoted = run(name, &format!("{prefix}{quote}"), &facts);
+                assert_eq!(text(&quoted, body), expected);
+                assert_eq!(caused(&quoted, "strong_unwrapped")[0].field, FieldName::Title);
+                assert_eq!(caused(&quoted, "heading_as_text")[0].field, body);
+            }
+        }
+    }
+}
+
+#[test]
+fn extracted_line_leaves_generated_links_and_rules_in_the_body() {
+    for (name, facts, body) in title_targets() {
+        for (link, rendered, reason, start) in [
+            ("<https://example.com>", "https://example.com/", "link_bare_url", 0),
+            ("[](https://example.com)", "(https://example.com/)", "link_destination_as_text", 1),
+        ] {
+            let input = format!(">\n\nTrip\n{link}\n\nBody");
+            let document = parse(&input, &[]).unwrap();
+            let projection = project(&document, target(name).unwrap(), &facts);
+            assert_eq!(text(&projection, FieldName::Title), "Trip");
+            let field = projection.field(body).unwrap();
+            assert_eq!(field.text, format!("{rendered}\n\nBody"));
+            assert_eq!(field.links, [Range { start, end: start + 20 }]);
+            let change = caused(&projection, reason)[0];
+            assert_eq!((change.field, document.source(change.range.unwrap())), (body, link));
+        }
+
+        for prefix in ["", ">\n\n"] {
+            let link = "[**Trip**\n](https://example.com)";
+            let document = parse(&format!("{prefix}{link}\n\nBody"), &[]).unwrap();
+            let projection = project(&document, target(name).unwrap(), &facts);
+            assert_eq!(text(&projection, FieldName::Title), "Trip");
+            assert_eq!(text(&projection, body), "(https://example.com/)\n\nBody");
+            assert_eq!(projection.field(body).unwrap().links, [Range { start: 1, end: 21 }]);
+            let owners: Vec<_> = projection
+                .changes
+                .iter()
+                .filter(|c| matches!(c.feature, Feature::Title | Feature::Link | Feature::Strong))
+                .map(|c| (c.feature, c.field, document.source(c.range.unwrap())))
+                .collect();
+            assert_eq!(
+                owners,
+                [
+                    (Feature::Title, FieldName::Title, link),
+                    (Feature::Link, body, link),
+                    (Feature::Strong, FieldName::Title, "**Trip**"),
+                ]
+            );
+        }
+
+        let quoted = run(name, ">\n\n> Trip\n> ***\n> Body", &facts);
+        assert_eq!(text(&quoted, body), "› ———\n› Body");
+        let rule = quoted.changes.iter().find(|c| c.feature == Feature::ThematicBreak).unwrap();
+        assert_eq!((rule.field, rule.range), (body, Some(Range { start: 12, end: 15 })));
+
+        let links = run(name, ">\n\n<https://example.org>\n\n<https://a.co>\n\n---", &facts);
+        assert_eq!(text(&links, FieldName::Title), "https://example.org/");
+        assert_eq!(text(&links, body), "https://a.co/\n\n———");
+        assert_eq!(links.field(body).unwrap().links, [Range { start: 0, end: 13 }]);
+        let owners: Vec<_> = links
+            .changes
+            .iter()
+            .filter(|c| matches!(c.feature, Feature::Link | Feature::ThematicBreak))
+            .map(|c| (c.feature, c.field))
+            .collect();
+        assert_eq!(owners, [(Feature::Link, FieldName::Title), (Feature::Link, body), (Feature::ThematicBreak, body)]);
+    }
+}
+
+#[test]
+fn split_link_keeps_its_destination_at_and_over_the_body_limit() {
+    for (name, facts, body) in title_targets() {
+        let (unit, limit) =
+            if body == FieldName::Description { (Unit::Utf8Bytes, 5000) } else { (Unit::Utf16CodeUnits, 4000) };
+        for weight in [limit, limit + 1] {
+            let base = "https://example.com/";
+            let url = format!("{base}{}", "x".repeat(weight - base.len() - 2));
+            for label in ["[**Trip**\n]", ">\n\n[**Trip**\n]", "[\nTrip\n]", "[\r\nTrip\r\n]"] {
+                let projection = run(name, &format!("{label}({url})"), &facts);
+                let field = projection.field(body).unwrap();
+                assert_eq!(text(&projection, FieldName::Title), "Trip");
+                assert_eq!(field.text, format!("({url})"));
+                assert_eq!(field.links, [Range { start: 1, end: u32::try_from(url.len() + 1).unwrap() }]);
+                let measured = projection.measurements.iter().find(|m| m.field == body && m.unit == unit).unwrap();
+                assert_eq!((measured.value, measured.maximum), (weight, Some(limit)));
+                let blocked = projection.changes.iter().find(|c| c.class == Class::Blocked);
+                assert_eq!(blocked.map(|c| c.field), (weight > limit).then_some(body));
+                assert_eq!(blocked.and_then(Change::code).as_deref(), (weight > limit).then_some("TEXT_TOO_LONG"));
+            }
+            if weight == limit {
+                for (label, tail, dropped) in [
+                    ("**Trip**\n", "\n\nBody", Some("Body")),
+                    ("**Trip**\n", "Next", Some("Next")),
+                    ("**Trip**\n", "[B](https://a.co)", Some("[B](https://a.co)")),
+                    ("Trip\nmore", "", Some("more")),
+                    ("Trip  \nmore", "", Some("more")),
+                    ("Trip\n**more**", "", Some("**more**")),
+                    ("Trip\n&#32;", "\n\nNext", Some("Next")),
+                    ("Trip  \n\u{a0}", "Next", Some("Next")),
+                    ("Trip\nmore", "\n\nNext", None),
+                ] {
+                    let document = parse(&format!("[{label}]({url}){tail}"), &[]).unwrap();
+                    let projection = project(&document, target(name).unwrap(), &facts);
+                    assert!(!projection.is_blocked(), "{label}");
+                    assert_eq!(text(&projection, FieldName::Title), "Trip");
+                    assert_eq!(text(&projection, body), format!("({url})"));
+                    let cut = caused(&projection, "text_truncated")[0];
+                    assert_eq!(cut.truncated.unwrap().exact, dropped.is_some());
+                    if let Some(expected) = dropped {
+                        assert_eq!(document.source(cut.range.unwrap()), expected);
+                    }
+                }
+            }
+        }
+
+        let link = format!("[B](https://example.com/{})", "x".repeat(limit - 23));
+        for separator in ["\n", "  \r\n", "\n\n", "\n  "] {
+            let document = parse(&format!("Trip{separator}{link}"), &[]).unwrap();
+            let projection = project(&document, target(name).unwrap(), &facts);
+            assert!(!projection.is_blocked());
+            assert_eq!(text(&projection, body), "");
+            let cut = caused(&projection, "text_truncated")[0];
+            assert_eq!(document.source(cut.range.unwrap()), link);
+        }
+    }
+}
+
+#[test]
+fn extracted_table_separator_selects_the_table() {
+    for (name, facts, body) in title_targets() {
+        for (table, expected, owner) in
+            [("| | |\n|---|---|\n| A | B |", "A | B\n\nBody", body), ("|||\n|-|-|", "Body", FieldName::Title)]
+        {
+            let input = format!(">\n\n{table}\n\nBody");
+            let document = parse(&input, &[]).unwrap();
+            let projection = project(&document, target(name).unwrap(), &facts);
+            assert_eq!(text(&projection, FieldName::Title), "|");
+            assert_eq!(text(&projection, body), expected);
+            let title = caused(&projection, "first_line_became_title")[0];
+            assert_eq!(document.source(title.range.unwrap()), table);
+            let change = caused(&projection, "table_as_text")[0];
+            assert_eq!(change.field, owner);
+        }
+    }
+}
+
+#[test]
+fn fitting_the_body_preserves_title_changes() {
+    let document = parse(&format!(">\n\nTrip\n**#{}**", "x".repeat(5050)), &[]).unwrap();
+    let lengths = [(Unit::Utf8Bytes, 3), (Unit::Utf16CodeUnits, 1)];
+    for ((name, facts, body), (unit, length)) in title_targets().into_iter().zip(lengths) {
+        let projection = project(&document, target(name).unwrap(), &facts);
+        assert_eq!(text(&projection, FieldName::Title), "Trip");
+        assert_eq!(text(&projection, body), "…");
+        let strong = projection.changes.iter().find(|c| c.feature == Feature::Strong).unwrap();
+        assert_eq!((strong.field, strong.range), (body, Some(Range { start: 8, end: 5063 })));
+        let cut = caused(&projection, "text_truncated")[0];
+        assert_eq!((cut.field, cut.range), (body, Some(Range { start: 10, end: 5063 })));
+        assert_eq!(cut.truncated.unwrap().value, 5051);
+        let measured = projection.measurements.iter().find(|m| m.field == body && m.unit == unit).unwrap();
+        assert_eq!(measured.value, length);
+
+        let tag = format!("#{}", "x".repeat(5050));
+        for (prefix, title, rest) in [
+            ("Trip\n", "Trip", "…"),
+            ("&#10;Trip.\n", "Trip.", "…"),
+            ("  Trip.\r\n", "Trip.", "…"),
+            (">\n\nTrip.\n", "Trip.", "…"),
+            (">\n\nTrip<.\r\n", "Trip<.", "…"),
+            ("> \u{feff}\n> Trip<.\n> ", "Trip<.", "› …"),
+        ] {
+            let document = parse(&format!("{prefix}{tag}"), &[]).unwrap();
+            let projection = project(&document, target(name).unwrap(), &facts);
+            let expected = if name == "youtube-plain" { title.replace('<', "‹") } else { title.to_owned() };
+            assert_eq!(text(&projection, FieldName::Title), expected);
+            assert_eq!(text(&projection, body), rest);
+            let cut = caused(&projection, "text_truncated")[0];
+            assert_eq!(document.source(cut.range.unwrap()), tag);
+            assert!(cut.truncated.unwrap().exact);
+            if title.contains('<') && name == "youtube-plain" {
+                assert_eq!(caused(&projection, "angle_brackets_replaced")[0].field, FieldName::Title);
+            }
+        }
+
+        let code = run(name, &format!(">\n\n~~~\nTrip\n{}\n~~~", "x".repeat(5050)), &facts);
+        assert_eq!(text(&code, FieldName::Title), "Trip");
+        assert!(text(&code, body).starts_with('x'));
+        assert!(text(&code, body).ends_with('…'));
+
+        for next in ["`q`", "\\*"] {
+            let input = format!("Trip\n{next} {}", "x".repeat(5010));
+            let projection = run(name, &input, &facts);
+            assert_eq!(text(&projection, FieldName::Title), "Trip");
+            assert!(text(&projection, body).starts_with(['q', '*']));
+            assert_eq!(caused(&projection, "text_truncated").len(), 1);
+        }
+
+        for size in [1, 5050] {
+            let destination = format!("[body](https://example.com/{})", "x".repeat(size));
+            let document = parse(&format!(">\n\n<https://example.net>\n\n{destination}"), &[]).unwrap();
+            let projection = project(&document, target(name).unwrap(), &facts);
+            assert_eq!(text(&projection, FieldName::Title), "https://example.net/");
+            let link =
+                projection.changes.iter().find(|c| c.feature == Feature::Link && c.field == FieldName::Title).unwrap();
+            assert_eq!((link.reason, link.range), ("link_bare_url", Some(Range { start: 3, end: 24 })));
+            if size == 5050 {
+                assert_eq!(text(&projection, body), "");
+                let cut = caused(&projection, "text_truncated")[0];
+                assert_eq!((cut.field, document.source(cut.range.unwrap())), (body, destination.as_str()));
+            }
+        }
+    }
+
+    let discarded = format!("Trip<.\n#{}>", "x".repeat(5050));
+    let (title, body) = (FieldName::Title, FieldName::Description);
+    for (input, expected) in [
+        (discarded.as_str(), &[(title, 0, 5059)][..]),
+        ("Trip<.\nBody", &[(title, 0, 11)]),
+        ("Trip.\nBody>", &[(body, 0, 11)]),
+        ("Trip<.\nBody>", &[(title, 0, 12), (body, 0, 12)]),
+        ("A < B\nC > D", &[(title, 0, 11), (body, 0, 11)]),
+        ("A < B&#10;C > D", &[(title, 0, 15), (body, 0, 15)]),
+        ("A < B  \nC > D", &[(title, 0, 5), (body, 8, 13)]),
+        ("A < B > C\nD > E < F", &[(title, 0, 19), (body, 0, 19)]),
+    ] {
+        let projection = run("youtube-plain", input, &Facts::default());
+        assert_eq!(angle_replacements(&projection), expected, "{input}");
+    }
+}
+
+fn angle_replacements(projection: &Projection) -> Vec<(FieldName, u32, u32)> {
+    caused(projection, "angle_brackets_replaced")
+        .into_iter()
+        .map(|change| {
+            let Range { start, end } = change.range.unwrap();
+            (change.field, start, end)
+        })
+        .collect()
+}
+
+#[test]
+fn extracted_line_keeps_the_fitted_rest_of_its_block() {
+    let document = parse(">\r\n\r\n**Trip**\r\n**abcdefghij**", &[]).unwrap();
+    let options = Options { maximum: Some(7), search: None };
+    let projection = project_with(&document, target("youtube-plain").unwrap(), &Facts::default(), &options);
+    assert_eq!(text(&projection, FieldName::Title), "Trip");
+    assert_eq!(text(&projection, FieldName::Description), "abcd…");
+    let strong: Vec<_> = projection.changes.iter().filter(|c| c.feature == Feature::Strong).map(|c| c.field).collect();
+    assert_eq!(strong, [FieldName::Title, FieldName::Description]);
+}
+
+#[test]
+fn youtube_keeps_layout_out_of_the_title_at_the_hashtag_limit() {
+    for count in [59, 60, 61] {
+        let tags = "#x ".repeat(count);
+        let projection = run("youtube-plain", &format!("> Trip\n\n{tags}"), &Facts::default());
+        let description = if count == 61 { format!("{}x", "#x ".repeat(60)) } else { tags.trim_end().to_owned() };
+        assert_eq!(text(&projection, FieldName::Title), "Trip");
+        assert_eq!(text(&projection, FieldName::Description), description);
+        let title = caused(&projection, "first_line_became_title")[0];
+        assert_eq!((title.field, title.range), (FieldName::Title, Some(Range { start: 0, end: 6 })));
+        let cap = projection.changes.iter().find(|c| c.reason == "hashtag_limit_exceeded");
+        assert_eq!(
+            cap.map(|c| (c.field, c.truncated.unwrap().value)),
+            (count == 61).then_some((FieldName::Description, 61))
+        );
+        let measured =
+            projection.measurements.iter().find(|m| m.field == FieldName::Title && m.unit == Unit::CodePoints).unwrap();
+        assert_eq!((measured.value, measured.maximum), (4, Some(100)));
+
+        for blank in ['\u{feff}', '\u{200b}'] {
+            let input = format!("> {blank}\n\nTrip\n\n{tags}");
+            let projection = run("youtube-plain", &input, &Facts::default());
+            assert_eq!(text(&projection, FieldName::Title), "Trip");
+            assert_eq!(caused(&projection, "first_line_became_title")[0].range, Some(Range { start: 5, end: 9 }));
+            assert!(!projection.is_blocked());
+        }
+        let input = format!("> \u{feff}#trip\n\n{tags}");
+        let projection = run("youtube-plain", &input, &Facts::default());
+        assert_eq!(text(&projection, FieldName::Title), "#trip");
+        assert_eq!(measure_markers(text(&projection, FieldName::Description)), 59);
+        let cap = projection.changes.iter().find(|c| c.reason == "hashtag_limit_exceeded");
+        assert_eq!(
+            cap.map(|c| (c.field, c.truncated.unwrap().value)),
+            (count > 59).then_some((FieldName::Description, u32::try_from(count + 1).unwrap()))
+        );
+    }
+}
+
+#[test]
+fn youtube_keeps_the_first_line_for_supplied_and_shortened_titles() {
+    let long = "x".repeat(101);
+    let input = format!("> {long}\n\nBody");
+    for (title, expected) in [(Some("Custom"), "Custom".to_owned()), (None, format!("{}…", "x".repeat(99)))] {
+        let projection = run("youtube-plain", &input, &Facts { title, ..Facts::default() });
+        assert_eq!(text(&projection, FieldName::Title), expected);
+        assert_eq!(text(&projection, FieldName::Description), format!("› {long}\n\nBody"));
+        assert!(!projection.changes.iter().any(|c| c.reason == "first_line_became_title"));
+    }
+
+    let (title, body) = (FieldName::Title, FieldName::Description);
+    for (input, expected) in [
+        (format!("A < B {}\nC > D", "x".repeat(95)), &[(title, 0, 107), (body, 0, 107)][..]),
+        (format!("{}<yyyyy", "x".repeat(98)), &[(title, 0, 104), (body, 0, 104)]),
+        (format!("{}<yyyyy", "x".repeat(99)), &[(body, 0, 105)]),
+        (format!("‹ {} <", "x".repeat(101)), &[(body, 0, 105)]),
+        (
+            format!(">\n\n- A{}< B **C > D** {} <", " ".repeat(111), "x".repeat(101)),
+            &[(title, 5, 121), (body, 5, 121), (title, 123, 128), (body, 123, 128), (body, 130, 234)],
+        ),
+    ] {
+        let projection = run("youtube-plain", &input, &Facts::default());
+        assert!(text(&projection, title).ends_with('…'));
+        assert!(!projection.changes.iter().any(|c| c.reason == "first_line_became_title"));
+        assert_eq!(angle_replacements(&projection), expected, "{input}");
+    }
+}
+
 #[test]
 fn first_line_title_preserves_body_links_and_attributes_title_changes() {
     let document = parse("**Lead**\n\nVisit https://example.com/a and [site](https://example.com/b).", &[]).unwrap();
@@ -1993,6 +2640,9 @@ fn threads_reserves_a_link_slot_only_for_an_accepted_target_url() {
         project(&document, threads, &facts).changes.iter().filter(|c| c.reason == "link_limit_exceeded").count()
     };
     assert_eq!(unwrapped("notaurl"), 0);
+    assert_eq!(unwrapped("https://"), 0);
+    assert_eq!(unwrapped("https://:pw@example.com"), 0);
+    assert_eq!(unwrapped("https://:@EXAMPLE.com"), 1);
     assert_eq!(unwrapped("https://example.com/post"), 1);
 }
 

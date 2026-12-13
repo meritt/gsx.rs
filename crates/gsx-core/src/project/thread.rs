@@ -38,7 +38,7 @@ pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>, re
     let decorate = |rendered: Rendered, first: bool| {
         if first { appended(request.target, rendered, suffix) } else { rendered }
     };
-    let probe = |span: Span<usize>, first: bool| {
+    let probe = |request: &Request, span: Span<usize>, first: bool| {
         let fragment = full.fragment(span);
         let limits = limits_for(first);
         if first && suffix.is_some() {
@@ -50,9 +50,12 @@ pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>, re
         }
     };
     let length = full.text.len();
-    if probe(0..length, true) {
+    if probe(request, 0..length, true) {
         return None;
     }
+    let adjusted = request.thread_warning(&limits);
+    let request = adjusted.as_ref().unwrap_or(request);
+    let probe = |span, first| probe(request, span, first);
     let maxima = limits.iter().filter(|limit| !limit.unit.counts_markers()).filter_map(|limit| limit.cap());
     let reach = maxima.clone().max().map(|maximum| maximum.saturating_add(1).saturating_mul(4));
     let near = maxima.min().map(|maximum| maximum.saturating_add(1).saturating_mul(4));
@@ -78,7 +81,7 @@ pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>, re
     let alone = |group: &&Span<usize>| probe(group.start..group.end, group.start == 0);
     guarded.extend(full.groups.iter().filter(alone).cloned());
     guarded.extend(full.styled.iter().filter(|styled| styled.value.is_some()).map(|styled| styled.span.clone()));
-    let guarded = merged(guarded);
+    let guarded = super::merge_spans(guarded, false);
     let classes = breaks(&full.text, &guarded);
     let atoms = OnceCell::new();
     let atoms = || {
@@ -86,7 +89,11 @@ pub(super) fn split(request: &Request, full: &Rendered, suffix: Option<&str>, re
             let counts = |units: &[Unit]| limits.iter().any(|limit| units.contains(&limit.unit));
             let x = counts(&[Unit::XWeighted, Unit::Links]);
             let urls = links::bare_urls(&full.text, x, counts(&[Unit::MastodonWeighted]));
-            if urls.is_empty() { guarded.clone() } else { merged(guarded.iter().cloned().chain(urls).collect()) }
+            if urls.is_empty() {
+                guarded.clone()
+            } else {
+                super::merge_spans(guarded.iter().cloned().chain(urls).collect(), false)
+            }
         })
     };
     let cache = RefCell::new(None::<Window>);
@@ -348,18 +355,6 @@ impl<'a> Slicer<'a> {
     }
 }
 
-fn merged(mut spans: Vec<Span<usize>>) -> Vec<Span<usize>> {
-    crate::order::sort_by_key(&mut spans, |span| span.start as u64);
-    let mut merged: Vec<Span<usize>> = vec![];
-    for span in spans {
-        match merged.last_mut() {
-            Some(last) if span.start < last.end => last.end = last.end.max(span.end),
-            _ => merged.push(span),
-        }
-    }
-    merged
-}
-
 fn breaks(text: &str, merged: &[Span<usize>]) -> [Vec<(usize, usize)>; 3] {
     let mut covering = 0;
     let mut classes: [Vec<(usize, usize)>; 3] = [vec![], vec![], vec![]];
@@ -486,7 +481,7 @@ mod tests {
                 variants.iter().flat_map(|facts| options.iter().map(move |options| (facts, options)))
             {
                 let spec = target.fields(facts).find(|spec| spec.source == Source::Body).expect("body field");
-                let request = Request { target, spec, facts, options, spent: [0; 2] };
+                let request = Request { target, spec, facts, options, spent: [0; 2], warning: None };
                 let limits = part_limits(&request, &Rendered::text(String::new()), true);
                 assert!(limits.iter().any(|limit| limit.binding), "{}", target.name);
                 let plain = "alpha beta\u{a0}gamma\n\ndelta 👍\u{1F3FD} 中文 end";

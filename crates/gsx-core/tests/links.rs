@@ -2,8 +2,8 @@ mod support;
 
 use gsx_core::project::links::bluesky::{self, Autolink};
 use gsx_core::project::links::mastodon::{self, Mention};
-use gsx_core::project::links::{accepted, twitter, x_urls};
-use support::{Json, LONE_SURROGATE};
+use gsx_core::project::links::{twitter, x_urls};
+use support::Json;
 
 #[test]
 fn twitter_urls_scan_long_runs_linearly() {
@@ -103,34 +103,65 @@ fn byte(text: &str, unit: usize) -> usize {
 }
 
 #[test]
-fn bluesky_autolinks_match_reference_under_one_url_path() {
+fn bluesky_tags_take_precedence_over_contained_mentions() {
+    use Autolink::{Link, Mention, Tag};
+
+    assert_eq!(bluesky::autolinks("#tag(@a.bc)"), [Tag { range: 0..10, tag: "tag(@a.bc".into() }]);
+    assert_eq!(bluesky::autolinks("Я #тег(@a.bc)!"), [Tag { range: 3..16, tag: "тег(@a.bc".into() }]);
+    assert_eq!(bluesky::autolinks("＃tag(@a.bc)."), [Tag { range: 0..12, tag: "tag(@a.bc".into() }]);
+    assert_eq!(
+        bluesky::autolinks("#tag(@a.bc)(@d.ef) @g.hi"),
+        [Tag { range: 0..17, tag: "tag(@a.bc)(@d.ef".into() }, Mention { range: 19..24, handle: "g.hi".into() }]
+    );
+    assert_eq!(
+        bluesky::autolinks(&format!("#{}(@a.bc)", "x".repeat(59))),
+        [Mention { range: 61..66, handle: "a.bc".into() }]
+    );
+    assert_eq!(
+        bluesky::autolinks("#tag(https://example.com/(@a.bc))"),
+        [Link { range: 5..33, uri: "https://example.com/(@a.bc))".into() }]
+    );
+}
+
+fn assert_bluesky_autolinks(line: &str) {
+    let case = Json::parse(line);
+    let input = case.get("text").str().unwrap();
+    let expected: Vec<_> = case
+        .get("found")
+        .array()
+        .iter()
+        .filter_map(|item| {
+            let [Json::Number(start), Json::Number(end), Json::String(kind), Json::String(value)] = item.array() else {
+                panic!("{line}");
+            };
+            let range = byte(input, *start as usize)..byte(input, *end as usize);
+            match kind.as_str() {
+                "link" => {
+                    let url = url::Url::parse(value).ok()?;
+                    (url.username().is_empty() && url.password().is_none())
+                        .then(|| Autolink::Link { range, uri: url.into() })
+                }
+                "tag" => Some(Autolink::Tag { range, tag: value.clone() }),
+                "mention" => Some(Autolink::Mention { range, handle: value.clone() }),
+                _ => panic!("unknown Bluesky facet {kind:?} in {line}"),
+            }
+        })
+        .collect();
+    assert_eq!(bluesky::autolinks(input), expected, "{input:?}");
+}
+
+#[test]
+fn bluesky_autolinks_match_reference() {
     let path = format!("{}/tests/project/bluesky-autolinks.jsonl", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(path).unwrap();
-    let mut failures = vec![];
     for line in text.lines().skip(1) {
-        let case = Json::parse(line);
-        let input = case.get("text").str().unwrap();
-        let expected: Vec<Autolink> = case
-            .get("found")
-            .array()
-            .iter()
-            .filter_map(|item| match item.array() {
-                [Json::Number(start), Json::Number(end), Json::String(kind), Json::String(value)] => {
-                    let range = byte(input, *start as usize)..byte(input, *end as usize);
-                    match kind.as_str() {
-                        "link" => accepted(value).map(|uri| Autolink::Link { range, uri }),
-                        _ => Some(Autolink::Tag { range, tag: value.clone() }),
-                    }
-                }
-                _ => panic!("{line}"),
-            })
-            .collect();
-        let actual = bluesky::autolinks(input);
-        if actual != expected {
-            failures.push(format!("{input:?}: expected {expected:?}, got {actual:?}"));
-        }
+        assert_bluesky_autolinks(line);
     }
-    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures[..failures.len().min(30)].join("\n"));
+}
+
+#[test]
+fn bluesky_distinguishes_tags_and_mentions() {
+    assert_bluesky_autolinks(r#"{"text":"💬 #a.bc @a.bc","found":[[3,8,"tag","a.bc"],[9,14,"mention","a.bc"]]}"#);
 }
 
 #[test]
@@ -183,9 +214,6 @@ fn mastodon_entities_match_reference() {
     for line in text.lines().skip(1) {
         let case = Json::parse(line);
         let input = case.get("text").str().unwrap();
-        if input.contains(LONE_SURROGATE) {
-            continue;
-        }
         let units: Vec<u16> = input.encode_utf16().collect();
         let urls: Vec<_> =
             case.get("urls").array().iter().map(|pair| index(&pair.array()[0])..index(&pair.array()[1])).collect();

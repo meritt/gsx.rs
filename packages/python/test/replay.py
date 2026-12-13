@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+from dataclasses import MISSING, fields, is_dataclass
 from types import SimpleNamespace
 from typing import get_args
 
@@ -71,26 +72,55 @@ def listing():
     return json.dumps({"targets": [target(item) for item in gsx.targets()]}, separators=(",", ":"), ensure_ascii=False)
 
 
-def time_formats(nodes):
-    found = []
-    for node in nodes:
-        if isinstance(node, dict):
-            if node["type"] == "datetime":
-                found.append(node["format"])
-            found += time_formats(node.get("children", []))
-        else:
-            if node.type == "datetime":
-                found.append(node.format)
-            found += time_formats(node.children)
-    return found
+WIRE_KEYS = {
+    "class_": "class",
+    "gap_before": "gapBefore",
+    "media_id": "mediaId",
+    "media_ids": "mediaIds",
+    "code_point": "codePoint",
+}
+OMITTED = {"provenance": "authored", "children": (), "separator": False}
 
 
-def entity_formats(fields):
-    return [
-        entity.get("format") if isinstance(entity, dict) else entity.format
-        for field in fields
-        for entity in (field["entities"] if isinstance(field, dict) else field.entities)
-    ]
+def check_decoded(value, wire, path, key=None):
+    if isinstance(wire, dict):
+        if not is_dataclass(value):
+            raise AssertionError(f"{path} expected a record, got {value!r}")
+        if isinstance(value, gsx.Node) and wire["type"] == "datetime" and "format" not in wire:
+            raise AssertionError(f"{path}.format missing on datetime")
+        remaining = wire.copy()
+        for field in fields(value):
+            member = WIRE_KEYS.get(field.name, field.name)
+            actual = getattr(value, field.name)
+            if member in remaining:
+                check_decoded(actual, remaining.pop(member), f"{path}.{member}", member)
+            elif field.default is MISSING:
+                raise AssertionError(f"{path}.{member} missing on wire")
+            else:
+                expected = OMITTED.get(member)
+                if type(actual) is not type(expected) or actual != expected:
+                    raise AssertionError(f"{path}.{member} absent on wire, decoded as {actual!r}")
+        if remaining:
+            raise AssertionError(f"{path} lost {remaining!r}")
+    elif isinstance(wire, list):
+        if key == "range":
+            if not isinstance(value, gsx.Range):
+                raise AssertionError(f"{path} expected a gsx.Range, got {value!r}")
+            value = (value.start, value.end)
+        elif not isinstance(value, tuple):
+            raise AssertionError(f"{path} expected a tuple, got {value!r}")
+        item_key = "range" if key == "links" else None
+        for index, (item, raw) in enumerate(zip(value, wire, strict=True)):
+            check_decoded(item, raw, f"{path}[{index}]", item_key)
+    elif type(value) is not type(wire) or value != wire:
+        raise AssertionError(f"{path} decoded as {value!r}, expected {wire!r}")
+
+
+def check_error(error, wire):
+    if "error" not in wire:
+        raise error
+    for key in ("code", "range", "details"):
+        check_decoded(getattr(error, key), wire["error"][key], f"error.{key}", key)
 
 
 def main(out, files):
@@ -98,6 +128,8 @@ def main(out, files):
     actual = set(get_args(gsx.When))
     if actual != expected:
         raise AssertionError(f"When differs from schema: missing {expected - actual}, extra {actual - expected}")
+    future = gsx.Condition("future_condition", "omitted", "editor_local")
+    assert future.when == "future_condition" and future.reason == "editor_local"
     names = [target.name for target in gsx.targets()]
     if "x-plain" not in names:
         raise AssertionError("targets() lists " + repr(names))
@@ -126,6 +158,15 @@ def main(out, files):
         if str(error) != "item 0 id is not a media ID":
             raise
     item = gsx.MediaFact("a", "image")
+    target = next(target for target in gsx.targets() if target.name == "x-plain")
+    rule = next(rule for rule in target.features if rule.feature == "media")
+    duplicate = next(c for c in rule.conditions if c.when == "duplicate")
+    assert duplicate.class_ == "omitted"
+    repeated = gsx.project("Trip", target.name, gsx.Facts(items=[item, item]))
+    assert any(
+        change.feature == rule.feature and change.class_ == duplicate.class_ and change.reason == duplicate.reason
+        for change in repeated.changes
+    )
 
     class OneShot:
         def __init__(self, reported, values):
@@ -191,6 +232,7 @@ def main(out, files):
     mutable.insert(0, MutatingItem())
     for target, given, kind, message in (
         ("x-plain", mutable, ValueError, "facts.items format must be 'image', 'gif', 'video' or 'audio'"),
+        ("x-plain", (item for _ in range(1025)), gsx.InternalError, "items has 1025 entries, over 1024"),
         ("x-plain", OneShot(1, long), gsx.InternalError, "items has 1027 entries, over 1024"),
         ("missing", iter(long), gsx.InternalError, 'unknown target "missing"'),
         ("missing", long + [gsx.MediaFact("a", "unknown")], ValueError,
@@ -214,9 +256,22 @@ def main(out, files):
     assert gsx.project_json("", "x-plain", gsx.Facts(items=[item])) == one
     media = [gsx.Media("a")]
     text = '::media{id="a"}'
-    empty = gsx.project_json(text, "x-plain", gsx.Facts(items=[]), media)
+    empty_selection = gsx.Facts(items=[])
+    empty = gsx.project_json(text, "x-plain", empty_selection, media)
     assert empty == gsx.project_json(text, "x-plain", gsx.Facts(items=iter(())), media)
     assert empty != gsx.project_json(text, "x-plain", gsx.Facts(), media)
+    selected = [item]
+    listed = gsx.Facts(items=selected)
+    generated = gsx.Facts(items=(entry for entry in selected))
+    selected.insert(0, gsx.MediaFact("b", "image"))
+    paired = gsx.Facts(items=tuple(selected))
+    expected = gsx.project(text, "x-plain", paired, media)
+    assert expected.items and [entry.reference for entry in expected.items] == ["media:b", "media:a"]
+    assert gsx.project(text, "x-plain", listed, media) == expected
+    assert gsx.project(text, "x-plain", generated, media) == expected
+    assert gsx.project(text, "x-plain", generated, media) == gsx.project(text, "x-plain", empty_selection, media)
+    assert gsx.project(text, "x-plain", paired, media) == expected
+    assert gsx.project(text, "x-plain", listed, media) == expected
     with open(out, "w", encoding="utf-8") as handle:
         for row in replay(files):
             print(row, file=handle)
@@ -257,31 +312,23 @@ def replay(files):
         try:
             if target:
                 projection = gsx.project(markdown, target, facts, media)
-                if "projection" not in wire:
-                    raise AssertionError("project returned a projection for " + raw)
+                check_decoded(projection, wire["projection"], "projection")
                 if projection.diagnostics != gsx.parse(markdown, media).diagnostics:
                     raise AssertionError("project diagnostics differ from parse for " + raw)
-                if entity_formats(projection.fields) != entity_formats(wire["projection"]["fields"]):
-                    raise AssertionError("entity formats differ for " + raw)
             else:
                 document = gsx.parse(markdown, media)
-                if "document" not in wire:
-                    raise AssertionError("parse returned a document for " + raw)
-                if time_formats(document.children) != time_formats(wire["document"]["children"]):
-                    raise AssertionError("datetime formats differ for " + raw)
+                check_decoded(document, wire["document"], "document")
         except gsx.ParseError as error:
-            if error.code != wire.get("error", {}).get("code"):
-                raise
+            check_error(error, wire)
         yield raw
         if not target:
             raw = gsx.serialize_json(markdown, media)
             wire = json.loads(raw)
             try:
-                if gsx.serialize(markdown, media) != wire.get("serialized"):
+                if gsx.serialize(markdown, media) != wire["serialized"]:
                     raise AssertionError("serialize differs for " + raw)
             except gsx.ParseError as error:
-                if error.code != wire.get("error", {}).get("code"):
-                    raise
+                check_error(error, wire)
             yield raw
 
 

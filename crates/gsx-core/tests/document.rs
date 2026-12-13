@@ -33,6 +33,66 @@ fn skips_a_leading_bom_but_counts_it() {
 }
 
 #[test]
+fn leading_bom_keeps_media_placement() {
+    use gsx_core::document::{Layout, Media, Node};
+
+    fn shift(range: &mut Range) {
+        range.start += 1;
+        range.end += 1;
+    }
+
+    fn shift_nodes(nodes: &mut [Node]) {
+        for node in nodes {
+            shift(&mut node.range);
+            shift_nodes(&mut node.children);
+        }
+    }
+
+    let media = ["a", "b"].map(|id| Media { id, cover: None });
+    for (directive, kind) in [
+        (r#"::media{id="a"}"#, Kind::MediaReference { id: "a".into() }),
+        (
+            r#"::media{ids="a,b" layout="collage"}"#,
+            Kind::MediaGroup { ids: vec!["a".into(), "b".into()], layout: Layout::Collage },
+        ),
+    ] {
+        for suffix in ["", "\r\n\r\n😀"] {
+            for spaces in 0..=4 {
+                let text = format!("{}{directive}{suffix}", " ".repeat(spaces));
+                let plain = parse(&text, &media).unwrap();
+                let prefixed = parse(&format!("\u{feff}{text}"), &media).unwrap();
+                assert!(plain.diagnostics().is_empty(), "{text:?}");
+                assert_eq!(prefixed.diagnostics(), plain.diagnostics(), "{text:?}");
+                let mut nodes = plain.children().to_vec();
+                shift_nodes(&mut nodes);
+                assert_eq!(prefixed.children(), nodes, "{text:?}");
+                if spaces == 4 {
+                    assert!(matches!(nodes[0].kind, Kind::Code { .. }));
+                    assert_eq!(prefixed.markers(), []);
+                } else {
+                    assert_eq!(nodes[0].kind, kind);
+                    assert_eq!(prefixed.source(nodes[0].range), directive);
+                    let mut markers = plain.markers().to_vec();
+                    for marker in &mut markers {
+                        shift(&mut marker.range);
+                    }
+                    assert_eq!(prefixed.markers(), markers);
+                    assert_eq!(markers[0].kind, MarkerKind::Media);
+                    assert_eq!(markers[0].range, nodes[0].range);
+                }
+            }
+        }
+        let interior = parse(&format!("😀\r\n\r\n\u{feff}{directive}"), &media).unwrap();
+        let literal = &interior.children()[1].children[1];
+        assert_eq!(literal.provenance, Provenance::Literal);
+        assert_eq!(interior.source(literal.range), directive);
+        assert_eq!(interior.diagnostics()[0].code, Code::MediaReferenceContextUnsupported);
+        assert_eq!(interior.diagnostics()[0].range, literal.range);
+        assert_eq!(interior.markers()[0].range, literal.range);
+    }
+}
+
+#[test]
 fn excludes_paired_markers_from_flanking_punctuation() {
     for (text, inner) in [
         ("a*~~b~~*c", Kind::Delete),
@@ -81,6 +141,7 @@ fn links_to_the_serialized_href() {
         ("[a](https://EXAMPLE.com)", "https://example.com/", "https://EXAMPLE.com"),
         ("[a](https://example.com\\\\a)", "https://example.com/a", "https://example.com\\\\a"),
         ("<https://Example.com/a>", "https://example.com/a", "https://Example.com/a"),
+        ("<https://:@EXAMPLE.com>", "https://example.com/", "https://:@EXAMPLE.com"),
     ] {
         let document = parse(text, &[]).unwrap();
         let link = &document.children()[0].children[0];
@@ -97,6 +158,8 @@ fn literalizes_refused_links_with_a_warning() {
         ("<irc://foo.bar:2233/baz>", Scheme::Unsupported),
         ("[t](\u{2068}http://localhost:3000/privacy\u{2069})", Scheme::Relative),
         ("[t](https://user@example.com)", Scheme::Https),
+        ("[t](https://)", Scheme::Https),
+        ("<https://:pw@example.com>", Scheme::Https),
     ] {
         let document = parse(text, &[]).unwrap();
         assert_eq!(document.children()[0].children[0].provenance, Provenance::Literal, "{text}");
@@ -185,6 +248,45 @@ fn normalizes_line_endings() {
 }
 
 #[test]
+fn source_slices_each_half_of_crlf() {
+    let document = parse("a\r\nb", &[]).unwrap();
+    assert_eq!(document.source(Range { start: 1, end: 2 }), "\r");
+    assert_eq!(document.source(Range { start: 2, end: 3 }), "\n");
+    assert_eq!(document.source(Range { start: 1, end: 3 }), "\r\n");
+    assert_eq!(document.source(Range { start: 3, end: 2 }), "");
+    assert_eq!(document.source(Range { start: 3, end: 20 }), "b");
+}
+
+#[test]
+fn source_matches_original_scalar_boundaries() {
+    use gsx_core::document::Media;
+
+    let media = [Media { id: "a", cover: None }];
+    for input in ["a\n😀", "\ra\r", "é\r\n\r\n😀\r\n", "\u{feff}::media{id=\"a\"}\r\n\r\n😀"] {
+        let document = parse(input, &media).unwrap();
+        let boundaries: Vec<_> = (0..=input.len())
+            .filter(|&byte| input.is_char_boundary(byte))
+            .map(|byte| (input[..byte].encode_utf16().count() as u32, byte))
+            .collect();
+        for &(start, from) in &boundaries {
+            for &(end, to) in &boundaries {
+                assert_eq!(document.source(Range { start, end }), &input[from.min(to)..to], "{input:?} {start}..{end}");
+            }
+        }
+    }
+}
+
+#[test]
+fn source_rounds_surrogate_interiors_forward() {
+    for input in ["😀\n", "😀\r", "😀\r\n"] {
+        let document = parse(input, &[]).unwrap();
+        assert_eq!(document.source(Range { start: 0, end: 1 }), "😀");
+        assert_eq!(document.source(Range { start: 1, end: 2 }), "");
+        assert_eq!(document.source(Range { start: 1, end: u32::MAX }), &input["😀".len()..]);
+    }
+}
+
+#[test]
 fn reports_offsets_in_the_input() {
     for (text, start) in [("a\r\n\r\n**b**\r\nc\rd", 5), ("a\r\r**b**\rc\nd", 3), ("a\n\r\n**b**\r\nc\r\nd", 4)] {
         let document = parse(text, &[]).unwrap();
@@ -223,6 +325,7 @@ fn enforces_budgets_where_exceeded() {
         ("||a|| ".repeat(1025), Some((Limit::DocumentPairedDelimiters, 6144, 6146))),
         ("||".repeat(5000), None),
         (format!("a{}", "*".repeat(1025)), Some((Limit::BlockDelimiters, 1, 1026))),
+        ("a*".repeat(1200) + "a", Some((Limit::BlockDelimiters, 2049, 2050))),
         ("*a*\n\n".repeat(600), None),
         ("[a ".repeat(4097), Some((Limit::BlockLabels, 12_288, 12_289))),
         ("a]".repeat(257), Some((Limit::BlockLabelEnds, 513, 514))),
@@ -240,6 +343,24 @@ fn enforces_budgets_where_exceeded() {
         (format!("{}😀", "a".repeat(262_143)), Some((Limit::DocumentUnits, 262_143, 262_145))),
     ] {
         assert_eq!(too_complex(&text), expected, "{}", &text[..text.len().min(40)]);
+    }
+}
+
+#[test]
+fn counts_delimiters_separately_in_each_directive_label() {
+    let label = "a*".repeat(300) + "a";
+    let directive = format!(r#"::time[{label}]{{unix="0"}}"#);
+    let document = parse(&directive.repeat(4), &[]).unwrap();
+    assert_eq!(document.diagnostics(), []);
+    let nodes = &document.children()[0].children;
+    assert_eq!(nodes.len(), 4);
+    let width = directive.encode_utf16().count() as u32;
+    for (index, node) in nodes.iter().enumerate() {
+        let start = index as u32 * width;
+        assert!(matches!(node.kind, Kind::Datetime { unix: 0, .. }));
+        assert!(node.children.iter().any(|child| child.kind == Kind::Emphasis));
+        assert_eq!(node.range, Range { start, end: start + width });
+        assert_eq!(document.source(node.range), directive);
     }
 }
 
@@ -666,6 +787,40 @@ fn timing_looks_up_definitions() {
     }
 }
 
+#[test]
+fn counts_reference_label_bytes_across_lines() {
+    for (prefix, suffix, defined, short) in [
+        (998, " b", false, false),
+        (997, "\r\nb", true, true),
+        (997, "\r\n b", true, false),
+        (998, "\r\nb", true, false),
+        (996, "\né", true, true),
+        (997, "\r\né", true, false),
+        (998, "\né", false, false),
+    ] {
+        let label = format!("{}{suffix}", "a".repeat(prefix));
+        let input = format!("[{label}]: b\n\n[full][{label}]\n\n[{label}][]\n\n[{label}]");
+        let document = parse(&input, &[]).unwrap();
+        let [definition, full, collapsed, shortcut] = document.children() else { panic!("{prefix} {suffix:?}") };
+        assert_eq!(document.diagnostics(), []);
+        assert_eq!(definition.provenance == Provenance::Literal, defined, "{prefix} {suffix:?}");
+        let links = || document.markers().iter().filter(|m| m.kind == MarkerKind::Link);
+        assert_eq!(links().any(|m| m.range.start == full.range.start), defined, "{prefix} {suffix:?}");
+        assert_eq!(links().any(|m| m.range.end == collapsed.range.end), short, "{prefix} {suffix:?}");
+        assert_eq!(links().any(|m| m.range.start == shortcut.range.start), short, "{prefix} {suffix:?}");
+    }
+
+    let a = "a".repeat(998);
+    let input = format!("[{a}\nb]: b\n\n[full][{a}\n b]\n\n[full][{a} \nb]\n\n[full][{a} b]");
+    let document = parse(&input, &[]).unwrap();
+    let [definition, indented, trailing, single] = document.children() else { panic!() };
+    assert_eq!(definition.provenance, Provenance::Literal);
+    assert_eq!(document.diagnostics(), []);
+    let linked = [indented, trailing, single]
+        .map(|node| document.markers().iter().any(|m| m.kind == MarkerKind::Link && m.range.start == node.range.start));
+    assert_eq!(linked, [true, false, false]);
+}
+
 const NESTED_LABEL_SIZES: [usize; 2] = [16384, 65536];
 
 fn nested_labels(length: usize) -> String {
@@ -858,6 +1013,80 @@ fn container_prefixes_and_tabs_do_not_leak_into_content() {
         underline.map(|node| node.children.iter().map(|child| child.kind.clone()).collect::<Vec<_>>())
     };
     assert_eq!(underlined(">++a ++\n>++b++"), underlined("> ++a ++\n> ++b++"));
+}
+
+#[test]
+fn closed_html_fragment_keeps_following_blocks() {
+    use gsx_core::document::{Marker, Media};
+
+    let media = [Media { id: "x", cover: None }];
+    for (fragment, closing) in [
+        ("<div></div>", "</div>"),
+        ("<div title='>' />", "</div>"),
+        ("<b title=x/>", "</b>"),
+        ("<div>text", "</div>"),
+        ("<div data=x>text>", "</div>"),
+        ("<div / title='>'>", "</div>"),
+        ("<div =x>", "</div>"),
+        (r#"<div title="x"tail>"#, "</div>"),
+        ("<div data=x =y>", "</div>"),
+        ("<div data=>", "</div>"),
+        ("<div>", "</div \u{a0}>"),
+    ] {
+        let input = format!("{fragment}\n\n**x**\n\n{closing}");
+        let document = parse(&input, &[]).unwrap();
+        let [first, paragraph, last] = document.children() else { panic!("{input}") };
+        assert_eq!(first.provenance, Provenance::Literal);
+        assert_eq!(document.source(first.range), fragment);
+        assert_eq!(last.provenance, Provenance::Literal);
+        assert_eq!(document.source(last.range), closing);
+        assert_eq!(paragraph.kind, Kind::Paragraph);
+        assert_eq!(paragraph.children[0].kind, Kind::Strong);
+        let start = first.range.end + 2;
+        assert_eq!(
+            document.markers(),
+            [
+                Marker { kind: MarkerKind::Strong, range: Range { start, end: start + 2 } },
+                Marker { kind: MarkerKind::Strong, range: Range { start: start + 3, end: start + 5 } },
+            ]
+        );
+
+        let input = format!("{fragment}\n\n{MEDIA_DIRECTIVE}\n\n{closing}");
+        let document = parse(&input, &media).unwrap();
+        assert_eq!(document.diagnostics(), [], "{input}");
+        assert_eq!(document.children()[1].kind, Kind::MediaReference { id: "x".into() });
+        assert_eq!(document.source(document.children()[1].range), MEDIA_DIRECTIVE);
+        assert_eq!(document.markers(), [Marker { kind: MarkerKind::Media, range: document.children()[1].range }]);
+    }
+}
+
+#[test]
+fn paired_html_keeps_media_literal() {
+    use gsx_core::document::{Marker, Media};
+
+    let media = [Media { id: "x", cover: None }];
+    for opener in [r#"<DiV title=">">"#, "<div title='>'>", "<div title=/>", "<div title=\u{a0}>"] {
+        let input = format!("{opener}\n\n{MEDIA_DIRECTIVE}\n\n</DIV>");
+        let document = parse(&input, &media).unwrap();
+        let [literal] = document.children() else { panic!("{input}") };
+        assert_eq!(literal.provenance, Provenance::Literal);
+        assert_eq!(document.source(literal.range), input);
+        let [diagnostic] = document.diagnostics() else { panic!("{input}") };
+        assert_eq!(diagnostic.code, Code::MediaReferenceContextUnsupported);
+        assert_eq!(document.source(diagnostic.range), MEDIA_DIRECTIVE);
+        assert_eq!(document.markers(), [Marker { kind: MarkerKind::Media, range: diagnostic.range }]);
+    }
+}
+
+#[test]
+fn multiline_html_tag_in_a_quote_ignores_container_prefixes() {
+    let input = "> <div title='/'\n> data-x='>'>\n>\n> **x**\n>\n> </DIV>";
+    let document = parse(input, &[]).unwrap();
+    let [quote] = document.children() else { panic!("{input}") };
+    assert_eq!(quote.kind, Kind::Blockquote);
+    let [literal] = quote.children.as_slice() else { panic!("{input}") };
+    assert_eq!(literal.provenance, Provenance::Literal);
+    assert_eq!(document.source(literal.range), &input[2..]);
 }
 
 #[test]

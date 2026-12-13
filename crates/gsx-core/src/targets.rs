@@ -77,28 +77,40 @@ const DEFAULT: Rules = Rules {
         feature: Feature::Media,
         class: Approximated,
         reason: "media_attached",
-        conditions: &[ATTACHED[0], ATTACHED[1], ATTACHED[2], SPOILER_OMITTED, ALT_REFUSED],
+        conditions: &[ALT_TRUNCATED, ALT_OMITTED, MEDIA_MISSING, SPOILER_OMITTED, ALT_REFUSED, MEDIA_DUPLICATE],
     },
 };
 
-const ATTACHED: [Condition; 3] = [
-    Condition { when: When::Truncated, class: Approximated, reason: "media_alt_truncated" },
-    Condition { when: When::Overflow, class: Omitted, reason: "media_alt_omitted" },
-    Condition { when: When::Missing, class: Omitted, reason: "media_missing" },
-];
+const ALT_TRUNCATED: Condition =
+    Condition { when: When::Truncated, class: Approximated, reason: "media_alt_truncated" };
+const ALT_OMITTED: Condition = Condition { when: When::Overflow, class: Omitted, reason: "media_alt_omitted" };
+const MEDIA_SPLIT: Condition = Condition { when: When::Group, class: Approximated, reason: "media_group_split" };
+const MEDIA_CUT: Condition = Condition { when: When::Cut, class: Approximated, reason: "media_after_cut" };
+const MEDIA_COUNT: Condition = Condition { when: When::Count, class: Omitted, reason: "media_count_exceeded" };
+const MEDIA_MISSING: Condition = Condition { when: When::Missing, class: Omitted, reason: "media_missing" };
+const MEDIA_DUPLICATE: Condition =
+    Condition { when: When::Duplicate, class: Omitted, reason: "media_duplicate_omitted" };
 
 const SPOILER_OMITTED: Condition = Condition { when: When::Spoiler, class: Omitted, reason: "media_spoiler_omitted" };
 
-const SPOILERS_CARRIED: Rule = Rule { conditions: &ATTACHED, ..DEFAULT.media };
+const SPOILERS_CARRIED: Rule =
+    Rule { conditions: &[ALT_TRUNCATED, ALT_OMITTED, MEDIA_MISSING, MEDIA_DUPLICATE], ..DEFAULT.media };
 
 const ALT_REFUSED: Condition = Condition { when: When::Refused, class: Omitted, reason: "media_alt_omitted" };
 
 const SPOILER_WIDENED: Condition = Condition { when: When::Post, class: Approximated, reason: "media_spoiler_widened" };
 
-const SPOILERS_PER_POST: Rule =
-    Rule { conditions: &[ATTACHED[0], ATTACHED[1], ATTACHED[2], SPOILER_WIDENED], ..DEFAULT.media };
+const SPOILERS_PER_POST: Rule = Rule {
+    conditions: &[ALT_TRUNCATED, ALT_OMITTED, MEDIA_MISSING, SPOILER_WIDENED, MEDIA_DUPLICATE],
+    ..DEFAULT.media
+};
 
 macro_rules! rules {
+    ($form:expr => $rules:expr) => {{
+        const ALL: &[Rule] = rules!($rules);
+        const REACHABLE: ([Rule; ALL.len()], usize) = $crate::targets::markdown::reachable($form, ALL);
+        REACHABLE.0.split_at(REACHABLE.1).0
+    }};
     ($rules:expr $(, $extra:expr)* $(,)?) => {{
         const RULES: Rules = $rules;
         &[

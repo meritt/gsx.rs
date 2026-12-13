@@ -490,13 +490,17 @@ mod tests {
         // SAFETY: the output or the error came from this library and is read before it is freed.
         unsafe {
             if output.is_null() {
-                let message = CStr::from_ptr(gsx_error_message(error)).to_str().unwrap().to_owned();
+                assert!(!error.is_null());
+                let message = gsx_error_message(error);
+                assert!(!message.is_null());
+                let message = CStr::from_ptr(message).to_str().unwrap().to_owned();
                 gsx_error_free(error);
                 return Err(message);
             }
             assert!(error.is_null());
             let mut len = 0;
             let json = gsx_output_json(output, &raw mut len);
+            assert!(!json.is_null());
             let bytes = std::slice::from_raw_parts(json.cast::<u8>(), len + 1);
             assert_eq!(bytes[len], 0);
             let json = std::str::from_utf8(&bytes[..len]).unwrap().to_owned();
@@ -521,7 +525,21 @@ mod tests {
         let media = [media("v", Some("c")), media("c", None)];
         assert_eq!(parse(text.as_bytes(), &media).unwrap(), wire::parse(text.as_bytes(), &core));
         assert_eq!(parse(b"", &[]).unwrap(), wire::parse(b"", &[]));
+        let doc = document::parse("::time", &[]).unwrap();
+        assert_eq!(doc.diagnostics()[0].code, document::Code::MarkdownMalformed);
+        assert_eq!(parse(b"::time", &[]).unwrap(), wire::result(&Ok(doc)));
+        assert_eq!(parse(b"a\0b", &[]).unwrap(), wire::invalid_text(1, Some(0)));
         assert_eq!(parse(b"a\xffb", &[]).unwrap(), wire::invalid_text(1, None));
+    }
+
+    #[test]
+    fn guarded_reports_a_panic_and_the_next_parse_succeeds() {
+        let mut error = ptr::null_mut();
+        // SAFETY: the local error slot is writable.
+        let result = unsafe { output(&raw mut error, || std::panic::panic_any("internal failure".to_owned())) };
+        assert!(result.is_null());
+        assert_eq!(read(result, error).unwrap_err(), "internal failure");
+        assert_eq!(parse(b"hello", &[]).unwrap(), wire::parse(b"hello", &[]));
     }
 
     #[test]

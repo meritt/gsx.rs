@@ -27,7 +27,7 @@ Repository workflow for `gsx/1`. [Architecture](docs/architecture.md) defines mo
 
 ## Setup
 
-Use rustup and the versions in [`rust-toolchain.toml`](rust-toolchain.toml), [`.nvmrc`](.nvmrc) and the npm manifest's [`devEngines`](packages/npm/package.json). Ensure Homebrew Rust does not shadow rustup. macOS package builds require Xcode; Wasm builds require Binaryen 133 (`wasm-opt`).
+Use rustup and the versions in [`rust-toolchain.toml`](rust-toolchain.toml), [`.nvmrc`](.nvmrc) and the npm manifest's [`devEngines`](packages/npm/package.json). Ensure Homebrew Rust does not shadow rustup. macOS package builds require Xcode; Wasm builds require Binaryen 134 (`wasm-opt`).
 
 ```bash
 bindgen_version="$(cargo pkgid --locked -p wasm-bindgen | cut -d@ -f2)"
@@ -56,7 +56,7 @@ zizmor --offline .github/workflows
 shellcheck .github/ci/*.sh
 ```
 
-[CI](.github/workflows/ci.yml) runs every job on each PR and on each main push that changes more than `docs/` and Markdown files. A job blocks only when the commit alone determines its result. Checks that depend on time or chance, fuzzing and the advisory audit, run in [Weekly](.github/workflows/weekly.yml).
+[CI](.github/workflows/ci.yml) runs on each PR and on each main push that changes more than `docs/` and Markdown files. Only main pushes upload packages and run `Assemble`. A job blocks only when the commit alone determines its result. Checks that depend on time or chance, fuzzing and the advisory audit, run in [Weekly](.github/workflows/weekly.yml).
 
 Keep CI within 10 minutes, including queues. Job timeouts stop hung jobs and are not the budget.
 
@@ -83,11 +83,12 @@ Regenerate expected results after a behavior change, review `git diff -- testdat
 ```bash
 cargo xtask replay
 cargo xtask replay npm
+cargo xtask replay node
 cargo xtask replay swift
 cargo xtask replay python
 ```
 
-Replay builds and installs packages as consumers, then compares raw parse, serialize and projection JSON with Rust byte for byte. Projection inputs run against every target with empty facts and a populated fact set covering placement, media, limits and threads. Replay also includes each target corpus call with its effective facts. A missing or null facts field inherits the header, and an explicit object replaces it. The installed TypeScript and Python consumers compare their `When` members with the wire schema. Generated size cases at and just over the `documentUnits` limit, including surrogate pairs and lone surrogates at the boundary, plus a lone surrogate well inside it, run parse, serialize and an `x-plain` projection, with empty facts and with a refused item ID. Generated limit cases set each limit fact, and all of them together, to 0, 1 and 4294967295 on every target with truncation, threads and story placement, so 32-bit Wasm arithmetic is compared with 64-bit Rust. Generated ceiling cases set each fact ceiling, at and one past its value, on every target and compare each binding's refusal message with Rust's. Media ID samples compare each binding's predicate answers and rule constants with Rust, and each consumer checks the media ID pattern against the predicate with its own regular expression engine. The full replay and Swift replay require macOS; npm and Python can run individually on Linux. `GSX_PYTHON` selects Python. npm replay enforces the 376000-byte `gzip -9` budget declared in [`xtask`](xtask/src/main.rs).
+Replay builds and installs packages as consumers, then compares raw parse, serialize and projection JSON with Rust byte for byte. Projection inputs run against every target with empty facts and a populated fact set covering placement, media, limits and threads. Replay also includes each target corpus call with its effective facts. A missing or null facts field inherits the header, and an explicit object replaces it. The installed TypeScript and Python consumers compare their `When` members with the wire schema. Generated size cases at and just over the `documentUnits` limit, including surrogate pairs and lone surrogates at the boundary, plus a lone surrogate well inside it, run parse, serialize and an `x-plain` projection, with empty facts and with a refused item ID. Generated limit cases set each limit fact, and all of them together, to 0, 1 and 4294967295 on every target with truncation, threads and story placement, so 32-bit Wasm arithmetic is compared with 64-bit Rust. Generated ceiling cases set each fact ceiling, at and one past its value, on every target and compare each binding's refusal message with Rust's. Media ID samples compare each binding's predicate answers and rule constants with Rust, and each consumer checks the media ID pattern against the predicate with its own regular expression engine. The full replay and Swift replay require macOS; npm and Python can run individually on Linux. `replay node` is `replay npm` without the browser check; with cached dependencies and `CARGO_NET_OFFLINE=true` it runs offline. A mismatch prints the case, target, result categories and first differing byte, not the payload. `GSX_PYTHON` selects Python. npm replay enforces the 376000-byte `gzip -9` budget declared in [`xtask`](xtask/src/main.rs).
 
 ```bash
 cargo xtask bench
@@ -118,7 +119,7 @@ Setting `GSX_REPLAY_PYTHON` to a second interpreter runs installed wheel replay 
 
 npm replay uses an installed Google Chrome (`GSX_CHROME` overrides its executable) and serves only the smoke page and the installed ESM and Wasm on a temporary `127.0.0.1` port. Chrome runs with the system temporary directory because its singleton socket path has a platform length limit.
 
-Replay refreshes `target/staging/replay/<binding>/` for each selected binding and locks its working directory, so one replay runs at a time. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL and the SHA-256 of the actual ZIP. It selects the workspace version's ZIP in the given directory. It defaults to `target/staging/replay/swift/`.
+Replay refreshes `target/staging/replay/<binding>/` for each selected binding, and one replay runs at a time. Builds, packaging, replay and `pin` lock their product under `target/staging/`, and a competing command stops instead of waiting. `replay swift` builds and tests the preliminary ZIP. `pin [--check] [<swift-zip-or-dir>]` writes or checks the Swift binary URL, the SHA-256 of the actual ZIP and the version in [PackageVersion.swift](packages/swift/Sources/GSX/PackageVersion.swift). It selects the workspace version's ZIP in the given directory. It defaults to `target/staging/replay/swift/`.
 
 Reproducible archives use fixed entry order, times and modes. Builds remap the workspace, Cargo home and Rust sources to `/gsx`, `/cargo` and `/rustc/<commit>` so the XCFramework checksum is independent of checkout paths. The Wasm profile uses `opt-level = "s"` for workspace code and `"z"` for dependencies. Binaryen runs `-Os --one-caller-inline-max-function-size=120` to convergence and orders Wasm functions by name before stripping names to improve gzip compression. `wasm-opt` runs with `--low-memory-unused`, which assumes no load or store reaches the first KiB of linear memory. The stack occupies the first MiB below the data, and the depth limits keep it far above that range.
 
@@ -144,10 +145,11 @@ git push origin vX.Y.Z
 
 The [Release workflow](.github/workflows/release.yml) publishes the `release-set` built by main CI, verifies the immutable GitHub release and ships the npm package to GitHub Packages. It stops before publication if CI has not succeeded on main for the commit, or if the version, the checksums or the Swift pin differ. After a failure, use **Re-run failed jobs**. Before publication an administrator can move the tag to a corrected commit after deleting the draft release. Publication fixes the tag permanently.
 
-After the workflow succeeds, publish to npm, PyPI and crates.io:
+After the workflow succeeds, publish to npm, PyPI and crates.io. Continue only if every checksum matches:
 
 ```bash
-gh release download vX.Y.Z --repo meritt/gsx.rs --pattern 'gsx-*' --dir /tmp/gsx-vX.Y.Z
+gh release download vX.Y.Z --repo meritt/gsx.rs --dir /tmp/gsx-vX.Y.Z
+(cd /tmp/gsx-vX.Y.Z && shasum -a 256 --check --strict SHA256SUMS)
 
 pnpm publish /tmp/gsx-vX.Y.Z/gsx-vX.Y.Z-npm.tgz --access public --no-git-checks
 uv publish /tmp/gsx-vX.Y.Z/*.whl

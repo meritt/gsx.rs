@@ -1,3 +1,4 @@
+use crate::document;
 use crate::measure::{MediaKind, Placement};
 
 pub const FACT_MAX_UNITS: usize = 65_536;
@@ -19,6 +20,30 @@ pub struct Facts<'a> {
     pub overflow: Overflow,
     pub entities_allowed: bool,
     pub items: Option<&'a [MediaFact<'a>]>,
+}
+
+pub fn refused_items(count: u64) -> Option<String> {
+    (count > FACT_MAX_ITEMS as u64).then(|| format!("items has {count} entries, over {FACT_MAX_ITEMS}"))
+}
+
+pub fn refused(facts: &Facts) -> Option<String> {
+    let over = |text: &str| text.len() > FACT_MAX_UNITS && text.encode_utf16().nth(FACT_MAX_UNITS).is_some();
+    let items = facts.items.unwrap_or_default();
+    if let Some(error) = refused_items(items.len() as u64) {
+        return Some(error);
+    }
+    for (index, item) in items.iter().enumerate() {
+        if !document::is_media_id(item.id) {
+            return Some(format!("item {index} id is not a media ID"));
+        }
+        if item.alt.is_some_and(over) {
+            return Some(format!("item {index} alt is over {FACT_MAX_UNITS} UTF-16 units"));
+        }
+    }
+    [("title", facts.title), ("targetUrl", facts.target_url), ("spoilerText", facts.spoiler_text)]
+        .into_iter()
+        .find(|(_, text)| text.is_some_and(over))
+        .map(|(name, _)| format!("{name} is over {FACT_MAX_UNITS} UTF-16 units"))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
