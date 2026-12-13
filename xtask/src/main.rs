@@ -1,5 +1,6 @@
 mod corpus;
 
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::fs::File;
 use std::io::Write;
@@ -10,7 +11,7 @@ use std::{env, fs};
 
 use gsx_core::document;
 use gsx_core::project::FACT_MAX_ITEMS;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const USAGE: &str = "usage: cargo xtask header [--check] | wasm | xcframework | wheel | replay [npm|node|swift|python]... \
                      | package <crate|npm|swift|python> <dir> [--replay] | pin [--check] [<swift-zip-or-dir>] \
@@ -859,25 +860,110 @@ fn regenerate() -> Result {
         .env("GSX_BLESS", "1"))
 }
 
+fn bench_revision() -> (Option<String>, Option<bool>) {
+    if !root().join(".git").exists() || git(&["rev-parse", "--show-prefix"]).as_deref() != Ok("") {
+        return (None, None);
+    }
+    let commit = git(&["rev-parse", "--verify", "HEAD^{commit}"]).ok();
+    let dirty = git(&["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"])
+        .ok()
+        .map(|status| !status.is_empty());
+    (commit, dirty)
+}
+
+fn bench_source_hashes() -> Result<Vec<u8>> {
+    let mut command = Command::new("sha256sum");
+    command.current_dir(root()).args([
+        ".cargo/config.toml",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "packages/npm/package.json",
+        "packages/npm/pnpm-lock.yaml",
+        "packages/npm/pnpm-workspace.yaml",
+        "packages/npm/test/bench.mjs",
+        "tools/bench/summary.mjs",
+    ]);
+    for dir in ["crates", "xtask", "packages/npm/src"] {
+        for file in files(&root().join(dir))? {
+            command.arg(Path::new(dir).join(file));
+        }
+    }
+    output(&mut command)
+}
+
+fn bench_inputs(dir: &Path) -> Result<BTreeMap<&'static str, String>> {
+    ["cases.json", "typical.jsonl"].into_iter().map(|name| Ok((name, sha256(&dir.join(name))?))).collect()
+}
+
 fn bench(out: Option<&str>, wasm_build: bool) -> Result {
     let root = root();
+    let (commit, dirty) = bench_revision();
+    let sources = bench_source_hashes()?;
     let out = if let Some(out) = out {
         env::current_dir().map_err(|e| e.to_string())?.join(out)
     } else {
-        let commit = git(&["rev-parse", "--short=7", "HEAD"])?;
+        let commit = git(&["rev-parse", "--short=7", commit.as_deref().ok_or("unknown source, specify --out")?])?;
         let name = if wasm_build { "gsx-wasm" } else { "gsx" };
         root.join(format!("testdata/bench/baseline/{name}-{commit}.json"))
     };
-    if wasm_build {
-        let glue = wasm()?.join("gsx.js");
-        run(Command::new("node").arg(root.join("packages/npm/test/bench.mjs")).arg(&glue).arg(&out))?;
-    } else {
-        run(cargo()
-            .args(["bench", "-p", "gsx-core", "--bench", "parse", "--locked"])
-            .env("CRITERION_HOME", root.join("target/criterion"))
-            .env("GSX_BENCH_REPORT", &out))?;
+    let dir = TempDir::new(&env::temp_dir().join("gsx-bench.XXXXXXXX"))?;
+    let report = dir.0.join("report.json");
+    let summary = dir.0.join("report.md");
+    let inputs = root.join("testdata/bench");
+    let snapshot = dir.0.join("inputs");
+    let hashes = bench_inputs(&inputs)?;
+    for name in hashes.keys() {
+        copy(&inputs.join(name), &snapshot.join(name))?;
     }
-    run(Command::new("node").arg(root.join("tools/bench/summary.mjs")).arg(&out).arg(out.with_extension("md")))
+    if bench_inputs(&snapshot)? != hashes {
+        return Err("benchmark inputs changed during capture".into());
+    }
+    let mut reference = json!({
+        "commit": commit,
+        "dirty": dirty,
+        "inputsSha256": hashes,
+        "cargo": capture(cargo().arg("--version"))?,
+        "rustc": capture(rustc().arg("--version"))?,
+        "profile": if wasm_build { "wasm" } else { "bench" },
+    });
+    let mut command = if wasm_build {
+        let dist = dir.0.join("dist");
+        let archive = dir.0.join("gsx.tgz");
+        let consumer = dir.0.join("consumer");
+        let mode = NpmMode::NodeOnly;
+        stage_wasm(&dist, &dir.0.join("bindgen"))?;
+        pack(&dist, &archive, &dir.0, mode)?;
+        check_package("npm", &archive, None)?;
+        install_npm(&archive, &consumer, mode)?;
+        copy(&root.join("packages/npm/test/bench.mjs"), &consumer.join("bench.mjs"))?;
+        reference["archiveSha256"] = sha256(&archive)?.into();
+        reference["wasmBindgen"] = locked_version("wasm-bindgen")?.into();
+        reference["binaryen"] = BINARYEN.into();
+        reference["wasmOptFlags"] = json!(WASM_OPT_FLAGS);
+        reference["wasmGzipBudgetBytes"] = WASM_GZIP_BUDGET.into();
+        let mut node = Command::new("node");
+        node.current_dir(consumer).arg("bench.mjs").arg(&report);
+        node
+    } else {
+        reference["criterion"] = locked_version("criterion")?.into();
+        let mut native = cargo();
+        native
+            .args(["bench", "-p", "gsx-core", "--bench", "parse", "--locked"])
+            .env("CRITERION_HOME", dir.0.join("criterion"))
+            .env("GSX_BENCH_REPORT", &report);
+        native
+    };
+    run(command.env("GSX_BENCH_INPUTS", &snapshot).env("GSX_BENCH_REFERENCE", reference.to_string()))?;
+    run(Command::new("node").arg(root.join("tools/bench/summary.mjs")).arg(&report).arg(&summary))?;
+    if bench_inputs(&inputs)? != hashes {
+        return Err("benchmark inputs changed during the run".into());
+    }
+    if bench_revision() != (commit, dirty) || bench_source_hashes()? != sources {
+        return Err("benchmark source changed during the run".into());
+    }
+    copy(&summary, &out.with_extension("md"))?;
+    copy(&report, &out)
 }
 
 fn root() -> PathBuf {

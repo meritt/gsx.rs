@@ -1,0 +1,3950 @@
+{
+  "criterion": {
+    "defaultMeasurementMs": 3000,
+    "defaultWarmUpMs": {
+      "default": 1000,
+      "project": 200,
+      "unbounded": 100
+    },
+    "hasOverrides": false,
+    "quick": false
+  },
+  "environment": {
+    "availableParallelism": 10,
+    "cpu": "Apple M1 Pro",
+    "date": "2026-12-13T13:51:39Z",
+    "platform": "macos 27.2.0 aarch64",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "memory": "Peak live requested bytes above the start of each operation. Successful allocations and reallocations count as one call each. Reallocations change the live total by their size difference.",
+  "reference": {
+    "artifactsSha256": {
+      "parse": "e2c8db2352f52067d3cf0151de77e154334bf36368379c746e371d296451f8fb"
+    },
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "commit": "fe6daabae7814e6040992b36bc148d10bfd5690e",
+    "criterion": "0.8.2",
+    "dirty": false,
+    "implementation": "gsx-native",
+    "inputsSha256": {
+      "cases.json": "9e4a7c97be8fa1738d33a3c3826ac2874a5ee53be594c1646cffc9e0ad793580",
+      "typical.jsonl": "6365bc88bdafebb5781af0e18c2efa9467bc753b39f5fd9d1abc294cdd9c89d1"
+    },
+    "profile": "bench",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "results": [
+    {
+      "documents": 91,
+      "group": "typical",
+      "id": "typical",
+      "memory": {
+        "allocations": 6872,
+        "deltaKiB": 78.177,
+        "peakRequestedBytes": 80053
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.337,
+        "min": 1.331,
+        "observation": "Criterion batch mean per full pass over all documents",
+        "p95": 1.38,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "units": 112952
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-4k",
+      "memory": {
+        "allocations": 3731,
+        "deltaKiB": 277.771,
+        "outcome": "accepted",
+        "peakRequestedBytes": 284437
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.344,
+        "min": 0.338,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.348,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 0.085,
+          "memory": {
+            "allocations": 491,
+            "deltaKiB": 68.56,
+            "peakRequestedBytes": 70205
+          },
+          "min": 0.084,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.087,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 0.119,
+          "memory": {
+            "allocations": 350,
+            "deltaKiB": 64.787,
+            "peakRequestedBytes": 66342
+          },
+          "min": 0.117,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.121,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-blocks": {
+          "fitted": false,
+          "median": 0.034,
+          "memory": {
+            "allocations": 482,
+            "deltaKiB": 22.7,
+            "peakRequestedBytes": 23245
+          },
+          "min": 0.034,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.035,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.254,
+          "memory": {
+            "allocations": 3278,
+            "deltaKiB": 105.662,
+            "peakRequestedBytes": 108198
+          },
+          "min": 0.249,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.255,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 0.105,
+          "memory": {
+            "allocations": 1674,
+            "deltaKiB": 30.899,
+            "peakRequestedBytes": 31641
+          },
+          "min": 0.105,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.107,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "facebook-plain": {
+          "fitted": false,
+          "median": 0.016,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.016,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.016,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.238,
+          "memory": {
+            "allocations": 1479,
+            "deltaKiB": 128.772,
+            "peakRequestedBytes": 131863
+          },
+          "min": 0.237,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.242,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "linkedin-plain": {
+          "fitted": false,
+          "median": 0.019,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.019,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.019,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.113,
+          "memory": {
+            "allocations": 651,
+            "deltaKiB": 80.045,
+            "peakRequestedBytes": 81966
+          },
+          "min": 0.113,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.114,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 0.165,
+          "memory": {
+            "allocations": 823,
+            "deltaKiB": 69.883,
+            "peakRequestedBytes": 71560
+          },
+          "min": 0.165,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.166,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html": {
+          "fitted": false,
+          "median": 0.027,
+          "memory": {
+            "allocations": 312,
+            "deltaKiB": 26.375,
+            "peakRequestedBytes": 27008
+          },
+          "min": 0.026,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.027,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 0.033,
+          "memory": {
+            "allocations": 322,
+            "deltaKiB": 32.431,
+            "peakRequestedBytes": 33209
+          },
+          "min": 0.032,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.033,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-blocks": {
+          "fitted": false,
+          "median": 0.037,
+          "memory": {
+            "allocations": 569,
+            "deltaKiB": 21.916,
+            "peakRequestedBytes": 22442
+          },
+          "min": 0.037,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.037,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown": {
+          "fitted": false,
+          "median": 0.034,
+          "memory": {
+            "allocations": 567,
+            "deltaKiB": 16.477,
+            "peakRequestedBytes": 16872
+          },
+          "min": 0.034,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.035,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 0.038,
+          "memory": {
+            "allocations": 576,
+            "deltaKiB": 22.8,
+            "peakRequestedBytes": 23347
+          },
+          "min": 0.038,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.039,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.018,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.018,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.018,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.033,
+          "memory": {
+            "allocations": 245,
+            "deltaKiB": 58.555,
+            "peakRequestedBytes": 59960
+          },
+          "min": 0.033,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.033,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html": {
+          "fitted": false,
+          "median": 0.036,
+          "memory": {
+            "allocations": 384,
+            "deltaKiB": 21.049,
+            "peakRequestedBytes": 21554
+          },
+          "min": 0.035,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.036,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-rich": {
+          "fitted": false,
+          "median": 0.044,
+          "memory": {
+            "allocations": 506,
+            "deltaKiB": 19.158,
+            "peakRequestedBytes": 19618
+          },
+          "min": 0.043,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.044,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 0.042,
+          "memory": {
+            "allocations": 394,
+            "deltaKiB": 25.163,
+            "peakRequestedBytes": 25767
+          },
+          "min": 0.042,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.043,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 0.158,
+          "memory": {
+            "allocations": 740,
+            "deltaKiB": 77.394,
+            "peakRequestedBytes": 79251
+          },
+          "min": 0.157,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.16,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 0.152,
+          "memory": {
+            "allocations": 298,
+            "deltaKiB": 61.756,
+            "peakRequestedBytes": 63238
+          },
+          "min": 0.149,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.153,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.016,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.016,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.016,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain-photo": {
+          "fitted": false,
+          "median": 0.019,
+          "memory": {
+            "allocations": 114,
+            "deltaKiB": 30.868,
+            "peakRequestedBytes": 31609
+          },
+          "min": 0.018,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.019,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.016,
+          "memory": {
+            "allocations": 102,
+            "deltaKiB": 32.281,
+            "peakRequestedBytes": 33056
+          },
+          "min": 0.016,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.016,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 0.069,
+          "memory": {
+            "allocations": 233,
+            "deltaKiB": 58.931,
+            "peakRequestedBytes": 60345
+          },
+          "min": 0.069,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.07,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 0.198,
+          "memory": {
+            "allocations": 468,
+            "deltaKiB": 55.131,
+            "peakRequestedBytes": 56454
+          },
+          "min": 0.197,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.199,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "youtube-plain": {
+          "fitted": false,
+          "median": 0.02,
+          "memory": {
+            "allocations": 120,
+            "deltaKiB": 30.868,
+            "peakRequestedBytes": 31609
+          },
+          "min": 0.02,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.02,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        }
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 0.34,
+        "halfMs": 0.148,
+        "halfOutcome": "accepted",
+        "halfUnits": 1653
+      },
+      "serialize": {
+        "bytes": 5591,
+        "median": 0.646,
+        "memory": {
+          "allocations": 9345,
+          "deltaKiB": 286.923,
+          "peakRequestedBytes": 293809
+        },
+        "min": 0.639,
+        "observation": "Criterion batch mean per serialization",
+        "p95": 0.66,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "units": 3857
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-32k",
+      "memory": {
+        "allocations": 30457,
+        "deltaKiB": 2354.787,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2411302
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.864,
+        "min": 2.804,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.877,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 0.359,
+          "memory": {
+            "allocations": 1146,
+            "deltaKiB": 419.303,
+            "peakRequestedBytes": 429366
+          },
+          "min": 0.353,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.361,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 1.01,
+          "memory": {
+            "allocations": 2141,
+            "deltaKiB": 518.342,
+            "peakRequestedBytes": 530782
+          },
+          "min": 1.003,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.024,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.514,
+          "memory": {
+            "allocations": 4999,
+            "deltaKiB": 507.918,
+            "peakRequestedBytes": 520108
+          },
+          "min": 0.509,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.519,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.49,
+          "memory": {
+            "allocations": 6113,
+            "deltaKiB": 393.016,
+            "peakRequestedBytes": 402448
+          },
+          "min": 0.485,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.496,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 0.875,
+          "memory": {
+            "allocations": 13732,
+            "deltaKiB": 210.638,
+            "peakRequestedBytes": 215693
+          },
+          "min": 0.864,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.884,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "facebook-plain": {
+          "fitted": false,
+          "median": 0.123,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.122,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.124,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.386,
+          "memory": {
+            "allocations": 1881,
+            "deltaKiB": 457.138,
+            "peakRequestedBytes": 468109
+          },
+          "min": 0.385,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.391,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.468,
+          "memory": {
+            "allocations": 1935,
+            "deltaKiB": 529.387,
+            "peakRequestedBytes": 542092
+          },
+          "min": 0.466,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.477,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.41,
+          "memory": {
+            "allocations": 1872,
+            "deltaKiB": 436.609,
+            "peakRequestedBytes": 447088
+          },
+          "min": 0.402,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.411,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 1.453,
+          "memory": {
+            "allocations": 6638,
+            "deltaKiB": 565.602,
+            "peakRequestedBytes": 579176
+          },
+          "min": 1.445,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.468,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.577,
+          "memory": {
+            "allocations": 5151,
+            "deltaKiB": 525.693,
+            "peakRequestedBytes": 538310
+          },
+          "min": 0.566,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.588,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 0.794,
+          "memory": {
+            "allocations": 10477,
+            "deltaKiB": 269.653,
+            "peakRequestedBytes": 276125
+          },
+          "min": 0.782,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.798,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 1.622,
+          "memory": {
+            "allocations": 19969,
+            "deltaKiB": 869.204,
+            "peakRequestedBytes": 890065
+          },
+          "min": 1.601,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.652,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 1.532,
+          "memory": {
+            "allocations": 19967,
+            "deltaKiB": 869.204,
+            "peakRequestedBytes": 890065
+          },
+          "min": 1.516,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.556,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 0.942,
+          "memory": {
+            "allocations": 15794,
+            "deltaKiB": 218.416,
+            "peakRequestedBytes": 223658
+          },
+          "min": 0.937,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.96,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.141,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.139,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.141,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.153,
+          "memory": {
+            "allocations": 732,
+            "deltaKiB": 391.309,
+            "peakRequestedBytes": 400700
+          },
+          "min": 0.151,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.155,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 0.861,
+          "memory": {
+            "allocations": 7643,
+            "deltaKiB": 520.436,
+            "peakRequestedBytes": 532926
+          },
+          "min": 0.851,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.879,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-rich": {
+          "fitted": false,
+          "median": 0.358,
+          "memory": {
+            "allocations": 4051,
+            "deltaKiB": 151.344,
+            "peakRequestedBytes": 154976
+          },
+          "min": 0.354,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.362,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 1.064,
+          "memory": {
+            "allocations": 12920,
+            "deltaKiB": 234.222,
+            "peakRequestedBytes": 239843
+          },
+          "min": 1.05,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.075,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 0.477,
+          "memory": {
+            "allocations": 1242,
+            "deltaKiB": 411.891,
+            "peakRequestedBytes": 421776
+          },
+          "min": 0.472,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.487,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 1.305,
+          "memory": {
+            "allocations": 1803,
+            "deltaKiB": 489.959,
+            "peakRequestedBytes": 501718
+          },
+          "min": 1.293,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.329,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.124,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.122,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.125,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 0.329,
+          "memory": {
+            "allocations": 1047,
+            "deltaKiB": 574.115,
+            "peakRequestedBytes": 587894
+          },
+          "min": 0.327,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.337,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.123,
+          "memory": {
+            "allocations": 586,
+            "deltaKiB": 257.781,
+            "peakRequestedBytes": 263968
+          },
+          "min": 0.122,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.124,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 0.381,
+          "memory": {
+            "allocations": 726,
+            "deltaKiB": 359.822,
+            "peakRequestedBytes": 368458
+          },
+          "min": 0.379,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.386,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 1.711,
+          "memory": {
+            "allocations": 3319,
+            "deltaKiB": 443.287,
+            "peakRequestedBytes": 453926
+          },
+          "min": 1.704,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.758,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 0.374,
+          "memory": {
+            "allocations": 1112,
+            "deltaKiB": 604.558,
+            "peakRequestedBytes": 619067
+          },
+          "min": 0.369,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.376,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        }
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 2.796,
+        "halfMs": 1.375,
+        "halfOutcome": "accepted",
+        "halfUnits": 15979
+      },
+      "serialize": {
+        "bytes": 47139,
+        "median": 5.387,
+        "memory": {
+          "allocations": 77726,
+          "deltaKiB": 2437.104,
+          "peakRequestedBytes": 2495594
+        },
+        "min": 5.274,
+        "observation": "Criterion batch mean per serialization",
+        "p95": 5.644,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "units": 32509
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "long-128k",
+      "memory": {
+        "allocations": 121803,
+        "deltaKiB": 9449.139,
+        "outcome": "accepted",
+        "peakRequestedBytes": 9675918
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 12.014,
+        "min": 11.557,
+        "observation": "Criterion batch mean per parse",
+        "p95": 12.415,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 1.288,
+          "memory": {
+            "allocations": 3302,
+            "deltaKiB": 1634.924,
+            "peakRequestedBytes": 1674162
+          },
+          "min": 1.235,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.325,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 4.05,
+          "memory": {
+            "allocations": 8136,
+            "deltaKiB": 2072.924,
+            "peakRequestedBytes": 2122674
+          },
+          "min": 3.99,
+          "observation": "Criterion batch mean per projection",
+          "p95": 4.08,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 1.674,
+          "memory": {
+            "allocations": 17938,
+            "deltaKiB": 1419.883,
+            "peakRequestedBytes": 1453960
+          },
+          "min": 1.654,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.719,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 1.317,
+          "memory": {
+            "allocations": 17337,
+            "deltaKiB": 1311.25,
+            "peakRequestedBytes": 1342720
+          },
+          "min": 1.306,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.338,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 3.453,
+          "memory": {
+            "allocations": 54962,
+            "deltaKiB": 834.839,
+            "peakRequestedBytes": 854875
+          },
+          "min": 3.44,
+          "observation": "Criterion batch mean per projection",
+          "p95": 3.488,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 3.399,
+          "memory": {
+            "allocations": 11790,
+            "deltaKiB": 4543.074,
+            "peakRequestedBytes": 4652108
+          },
+          "min": 3.363,
+          "observation": "Criterion batch mean per projection",
+          "p95": 3.43,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.846,
+          "memory": {
+            "allocations": 3499,
+            "deltaKiB": 1507.666,
+            "peakRequestedBytes": 1543850
+          },
+          "min": 0.828,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.854,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.977,
+          "memory": {
+            "allocations": 3551,
+            "deltaKiB": 1640.684,
+            "peakRequestedBytes": 1680060
+          },
+          "min": 0.963,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.986,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 1.396,
+          "memory": {
+            "allocations": 5982,
+            "deltaKiB": 1748.031,
+            "peakRequestedBytes": 1789984
+          },
+          "min": 1.385,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.414,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 5.841,
+          "memory": {
+            "allocations": 26424,
+            "deltaKiB": 2264.023,
+            "peakRequestedBytes": 2318360
+          },
+          "min": 5.822,
+          "observation": "Criterion batch mean per projection",
+          "p95": 5.853,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 1.282,
+          "memory": {
+            "allocations": 12105,
+            "deltaKiB": 1513.184,
+            "peakRequestedBytes": 1549500
+          },
+          "min": 1.259,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.285,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 3.227,
+          "memory": {
+            "allocations": 41887,
+            "deltaKiB": 1059.839,
+            "peakRequestedBytes": 1085275
+          },
+          "min": 3.141,
+          "observation": "Criterion batch mean per projection",
+          "p95": 3.296,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 2.651,
+          "memory": {
+            "allocations": 30898,
+            "deltaKiB": 1791.293,
+            "peakRequestedBytes": 1834284
+          },
+          "min": 2.62,
+          "observation": "Criterion batch mean per projection",
+          "p95": 2.675,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 2.308,
+          "memory": {
+            "allocations": 30896,
+            "deltaKiB": 1791.293,
+            "peakRequestedBytes": 1834284
+          },
+          "min": 2.296,
+          "observation": "Criterion batch mean per projection",
+          "p95": 2.335,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 3.774,
+          "memory": {
+            "allocations": 63268,
+            "deltaKiB": 850.539,
+            "peakRequestedBytes": 870952
+          },
+          "min": 3.745,
+          "observation": "Criterion batch mean per projection",
+          "p95": 3.821,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.546,
+          "memory": {
+            "allocations": 2198,
+            "deltaKiB": 1030.594,
+            "peakRequestedBytes": 1055328
+          },
+          "min": 0.539,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.553,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.554,
+          "memory": {
+            "allocations": 2346,
+            "deltaKiB": 1537.543,
+            "peakRequestedBytes": 1574444
+          },
+          "min": 0.55,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.56,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 1.81,
+          "memory": {
+            "allocations": 16551,
+            "deltaKiB": 1396.768,
+            "peakRequestedBytes": 1430290
+          },
+          "min": 1.793,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.832,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 5.874,
+          "memory": {
+            "allocations": 54873,
+            "deltaKiB": 2839.719,
+            "peakRequestedBytes": 2907872
+          },
+          "min": 5.808,
+          "observation": "Criterion batch mean per projection",
+          "p95": 5.946,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 4.281,
+          "memory": {
+            "allocations": 51691,
+            "deltaKiB": 938.134,
+            "peakRequestedBytes": 960649
+          },
+          "min": 4.197,
+          "observation": "Criterion batch mean per projection",
+          "p95": 4.355,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 1.556,
+          "memory": {
+            "allocations": 2866,
+            "deltaKiB": 1582.125,
+            "peakRequestedBytes": 1620096
+          },
+          "min": 1.544,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.576,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 5.218,
+          "memory": {
+            "allocations": 6819,
+            "deltaKiB": 1957.674,
+            "peakRequestedBytes": 2004658
+          },
+          "min": 5.198,
+          "observation": "Criterion batch mean per projection",
+          "p95": 5.32,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.486,
+          "memory": {
+            "allocations": 2198,
+            "deltaKiB": 1030.594,
+            "peakRequestedBytes": 1055328
+          },
+          "min": 0.479,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.494,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 0.783,
+          "memory": {
+            "allocations": 2663,
+            "deltaKiB": 1650.442,
+            "peakRequestedBytes": 1690053
+          },
+          "min": 0.775,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.795,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.479,
+          "memory": {
+            "allocations": 2198,
+            "deltaKiB": 1030.594,
+            "peakRequestedBytes": 1055328
+          },
+          "min": 0.474,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.483,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 1.45,
+          "memory": {
+            "allocations": 2344,
+            "deltaKiB": 1397.65,
+            "peakRequestedBytes": 1431194
+          },
+          "min": 1.433,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.47,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 6.784,
+          "memory": {
+            "allocations": 12951,
+            "deltaKiB": 1773.529,
+            "peakRequestedBytes": 1816094
+          },
+          "min": 6.755,
+          "observation": "Criterion batch mean per projection",
+          "p95": 6.902,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 0.83,
+          "memory": {
+            "allocations": 2524,
+            "deltaKiB": 1614.668,
+            "peakRequestedBytes": 1653420
+          },
+          "min": 0.812,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.856,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        }
+      },
+      "scaling": {
+        "exponent": 1.04,
+        "fullMs": 11.585,
+        "halfMs": 5.613,
+        "halfOutcome": "accepted",
+        "halfUnits": 65018
+      },
+      "serialize": {
+        "bytes": 189361,
+        "median": 21.771,
+        "memory": {
+          "allocations": 311652,
+          "deltaKiB": 9779.014,
+          "peakRequestedBytes": 10013710
+        },
+        "min": 21.593,
+        "observation": "Criterion batch mean per serialization",
+        "p95": 22.575,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "units": 130587
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "prose-128k",
+      "memory": {
+        "allocations": 52,
+        "deltaKiB": 953.248,
+        "outcome": "accepted",
+        "peakRequestedBytes": 976126
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.803,
+        "min": 1.779,
+        "observation": "Criterion batch mean per parse",
+        "p95": 1.813,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 0.898,
+          "memory": {
+            "allocations": 43,
+            "deltaKiB": 489.841,
+            "peakRequestedBytes": 501597
+          },
+          "min": 0.846,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.903,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 4.647,
+          "memory": {
+            "allocations": 5864,
+            "deltaKiB": 1223.176,
+            "peakRequestedBytes": 1252532
+          },
+          "min": 4.506,
+          "observation": "Criterion batch mean per projection",
+          "p95": 4.721,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.318,
+          "memory": {
+            "allocations": 50,
+            "deltaKiB": 639.765,
+            "peakRequestedBytes": 655119
+          },
+          "min": 0.313,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.323,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.281,
+          "memory": {
+            "allocations": 46,
+            "deltaKiB": 561.495,
+            "peakRequestedBytes": 574971
+          },
+          "min": 0.277,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.291,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 1.468,
+          "memory": {
+            "allocations": 990,
+            "deltaKiB": 2859.579,
+            "peakRequestedBytes": 2928209
+          },
+          "min": 1.434,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.489,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 1.066,
+          "memory": {
+            "allocations": 68,
+            "deltaKiB": 3070.581,
+            "peakRequestedBytes": 3144275
+          },
+          "min": 1.061,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.072,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.121,
+          "memory": {
+            "allocations": 41,
+            "deltaKiB": 558.776,
+            "peakRequestedBytes": 572187
+          },
+          "min": 0.121,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.124,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.269,
+          "memory": {
+            "allocations": 45,
+            "deltaKiB": 593.136,
+            "peakRequestedBytes": 607371
+          },
+          "min": 0.268,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.271,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.299,
+          "memory": {
+            "allocations": 34,
+            "deltaKiB": 497.895,
+            "peakRequestedBytes": 509844
+          },
+          "min": 0.295,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.307,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 2.411,
+          "memory": {
+            "allocations": 2438,
+            "deltaKiB": 1101.854,
+            "peakRequestedBytes": 1128299
+          },
+          "min": 2.351,
+          "observation": "Criterion batch mean per projection",
+          "p95": 2.441,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.152,
+          "memory": {
+            "allocations": 49,
+            "deltaKiB": 646.924,
+            "peakRequestedBytes": 662450
+          },
+          "min": 0.15,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.153,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 0.786,
+          "memory": {
+            "allocations": 590,
+            "deltaKiB": 2822.049,
+            "peakRequestedBytes": 2889778
+          },
+          "min": 0.771,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.801,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 0.483,
+          "memory": {
+            "allocations": 60,
+            "deltaKiB": 1012.983,
+            "peakRequestedBytes": 1037295
+          },
+          "min": 0.474,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.489,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 0.48,
+          "memory": {
+            "allocations": 58,
+            "deltaKiB": 1012.983,
+            "peakRequestedBytes": 1037295
+          },
+          "min": 0.473,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.49,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 1.382,
+          "memory": {
+            "allocations": 202,
+            "deltaKiB": 2823.692,
+            "peakRequestedBytes": 2891461
+          },
+          "min": 1.37,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.428,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.044,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 234.944,
+            "peakRequestedBytes": 240583
+          },
+          "min": 0.043,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.044,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.041,
+          "memory": {
+            "allocations": 30,
+            "deltaKiB": 481.986,
+            "peakRequestedBytes": 493554
+          },
+          "min": 0.04,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.041,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 0.168,
+          "memory": {
+            "allocations": 52,
+            "deltaKiB": 626.142,
+            "peakRequestedBytes": 641169
+          },
+          "min": 0.166,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.177,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 0.666,
+          "memory": {
+            "allocations": 66,
+            "deltaKiB": 1879.262,
+            "peakRequestedBytes": 1924364
+          },
+          "min": 0.654,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.692,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 0.856,
+          "memory": {
+            "allocations": 657,
+            "deltaKiB": 2817.299,
+            "peakRequestedBytes": 2884914
+          },
+          "min": 0.837,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.875,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 0.968,
+          "memory": {
+            "allocations": 34,
+            "deltaKiB": 497.91,
+            "peakRequestedBytes": 509860
+          },
+          "min": 0.965,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.972,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 4.78,
+          "memory": {
+            "allocations": 2438,
+            "deltaKiB": 1118.362,
+            "peakRequestedBytes": 1145203
+          },
+          "min": 4.714,
+          "observation": "Criterion batch mean per projection",
+          "p95": 4.816,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.036,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 234.944,
+            "peakRequestedBytes": 240583
+          },
+          "min": 0.036,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.037,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 0.617,
+          "memory": {
+            "allocations": 78,
+            "deltaKiB": 875.161,
+            "peakRequestedBytes": 896165
+          },
+          "min": 0.609,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.625,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.025,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 234.944,
+            "peakRequestedBytes": 240583
+          },
+          "min": 0.024,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.025,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 1.15,
+          "memory": {
+            "allocations": 37,
+            "deltaKiB": 489.014,
+            "peakRequestedBytes": 500750
+          },
+          "min": 1.149,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.158,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 5.577,
+          "memory": {
+            "allocations": 4809,
+            "deltaKiB": 1190.23,
+            "peakRequestedBytes": 1218796
+          },
+          "min": 5.502,
+          "observation": "Criterion batch mean per projection",
+          "p95": 5.632,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 0.444,
+          "memory": {
+            "allocations": 74,
+            "deltaKiB": 893.425,
+            "peakRequestedBytes": 914867
+          },
+          "min": 0.444,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.446,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        }
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 1.767,
+        "halfMs": 0.897,
+        "halfOutcome": "accepted",
+        "halfUnits": 65487
+      },
+      "serialize": {
+        "bytes": 240007,
+        "median": 2.339,
+        "memory": {
+          "allocations": 58,
+          "deltaKiB": 1209.246,
+          "peakRequestedBytes": 1238268
+        },
+        "min": 2.322,
+        "observation": "Criterion batch mean per serialization",
+        "p95": 2.372,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "units": 131057
+    },
+    {
+      "documents": 1,
+      "group": "long",
+      "id": "prose-256k",
+      "memory": {
+        "allocations": 52,
+        "deltaKiB": 1905.428,
+        "outcome": "accepted",
+        "peakRequestedBytes": 1951158
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.009,
+        "min": 3.965,
+        "observation": "Criterion batch mean per parse",
+        "p95": 4.074,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "projections": {
+        "bluesky-entities": {
+          "fitted": true,
+          "median": 1.777,
+          "memory": {
+            "allocations": 43,
+            "deltaKiB": 958.606,
+            "peakRequestedBytes": 981613
+          },
+          "min": 1.638,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.832,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "bluesky-entities-thread": {
+          "fitted": false,
+          "median": 9.381,
+          "memory": {
+            "allocations": 11655,
+            "deltaKiB": 2445.768,
+            "peakRequestedBytes": 2504466
+          },
+          "min": 8.894,
+          "observation": "Criterion batch mean per projection",
+          "p95": 9.524,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-blocks": {
+          "fitted": true,
+          "median": 0.555,
+          "memory": {
+            "allocations": 50,
+            "deltaKiB": 1108.53,
+            "peakRequestedBytes": 1135135
+          },
+          "min": 0.545,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.565,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown": {
+          "fitted": true,
+          "median": 0.514,
+          "memory": {
+            "allocations": 46,
+            "deltaKiB": 1030.261,
+            "peakRequestedBytes": 1054987
+          },
+          "min": 0.506,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.533,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "discord-markdown-thread": {
+          "fitted": false,
+          "median": 3.132,
+          "memory": {
+            "allocations": 1921,
+            "deltaKiB": 5713.788,
+            "peakRequestedBytes": 5850919
+          },
+          "min": 3.107,
+          "observation": "Criterion batch mean per projection",
+          "p95": 3.172,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "facebook-plain": {
+          "fitted": true,
+          "median": 1.139,
+          "memory": {
+            "allocations": 68,
+            "deltaKiB": 3539.347,
+            "peakRequestedBytes": 3624291
+          },
+          "min": 1.127,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.152,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "instagram-plain": {
+          "fitted": true,
+          "median": 0.202,
+          "memory": {
+            "allocations": 41,
+            "deltaKiB": 1027.542,
+            "peakRequestedBytes": 1052203
+          },
+          "min": 0.197,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.212,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "linkedin-plain": {
+          "fitted": true,
+          "median": 0.482,
+          "memory": {
+            "allocations": 45,
+            "deltaKiB": 1061.901,
+            "peakRequestedBytes": 1087387
+          },
+          "min": 0.475,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.489,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain": {
+          "fitted": true,
+          "median": 0.592,
+          "memory": {
+            "allocations": 34,
+            "deltaKiB": 966.66,
+            "peakRequestedBytes": 989860
+          },
+          "min": 0.587,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.613,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "mastodon-plain-thread": {
+          "fitted": false,
+          "median": 4.844,
+          "memory": {
+            "allocations": 4810,
+            "deltaKiB": 2203.195,
+            "peakRequestedBytes": 2256072
+          },
+          "min": 4.751,
+          "observation": "Criterion batch mean per projection",
+          "p95": 4.926,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html": {
+          "fitted": true,
+          "median": 0.23,
+          "memory": {
+            "allocations": 49,
+            "deltaKiB": 1115.689,
+            "peakRequestedBytes": 1142466
+          },
+          "min": 0.223,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.237,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "max-html-thread": {
+          "fitted": false,
+          "median": 1.806,
+          "memory": {
+            "allocations": 1125,
+            "deltaKiB": 5635.165,
+            "peakRequestedBytes": 5770409
+          },
+          "min": 1.779,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.847,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-blocks": {
+          "fitted": true,
+          "median": 0.722,
+          "memory": {
+            "allocations": 60,
+            "deltaKiB": 1481.749,
+            "peakRequestedBytes": 1517311
+          },
+          "min": 0.707,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.747,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown": {
+          "fitted": true,
+          "median": 0.718,
+          "memory": {
+            "allocations": 58,
+            "deltaKiB": 1481.749,
+            "peakRequestedBytes": 1517311
+          },
+          "min": 0.713,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.739,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-markdown-thread": {
+          "fitted": false,
+          "median": 2.986,
+          "memory": {
+            "allocations": 363,
+            "deltaKiB": 5603.252,
+            "peakRequestedBytes": 5737730
+          },
+          "min": 2.93,
+          "observation": "Criterion batch mean per projection",
+          "p95": 3.101,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "slack-plain": {
+          "fitted": false,
+          "median": 0.088,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 469.327,
+            "peakRequestedBytes": 480591
+          },
+          "min": 0.088,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.089,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-entities": {
+          "fitted": true,
+          "median": 0.075,
+          "memory": {
+            "allocations": 30,
+            "deltaKiB": 950.752,
+            "peakRequestedBytes": 973570
+          },
+          "min": 0.074,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.078,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html": {
+          "fitted": true,
+          "median": 0.258,
+          "memory": {
+            "allocations": 52,
+            "deltaKiB": 1094.907,
+            "peakRequestedBytes": 1121185
+          },
+          "min": 0.253,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.267,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-rich": {
+          "fitted": true,
+          "median": 0.752,
+          "memory": {
+            "allocations": 66,
+            "deltaKiB": 2348.027,
+            "peakRequestedBytes": 2404380
+          },
+          "min": 0.742,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.808,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "telegram-html-thread": {
+          "fitted": false,
+          "median": 1.921,
+          "memory": {
+            "allocations": 1240,
+            "deltaKiB": 5632.729,
+            "peakRequestedBytes": 5767914
+          },
+          "min": 1.9,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.987,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities": {
+          "fitted": true,
+          "median": 1.914,
+          "memory": {
+            "allocations": 34,
+            "deltaKiB": 966.676,
+            "peakRequestedBytes": 989876
+          },
+          "min": 1.875,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.952,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "threads-entities-thread": {
+          "fitted": false,
+          "median": 9.423,
+          "memory": {
+            "allocations": 4810,
+            "deltaKiB": 2236.141,
+            "peakRequestedBytes": 2289808
+          },
+          "min": 9.394,
+          "observation": "Criterion batch mean per projection",
+          "p95": 9.626,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain": {
+          "fitted": false,
+          "median": 0.074,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 469.327,
+            "peakRequestedBytes": 480591
+          },
+          "min": 0.072,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.075,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "tiktok-plain-photo": {
+          "fitted": true,
+          "median": 1.161,
+          "memory": {
+            "allocations": 78,
+            "deltaKiB": 1578.31,
+            "peakRequestedBytes": 1616189
+          },
+          "min": 1.139,
+          "observation": "Criterion batch mean per projection",
+          "p95": 1.19,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "vk-plain": {
+          "fitted": false,
+          "median": 0.048,
+          "memory": {
+            "allocations": 7,
+            "deltaKiB": 469.327,
+            "peakRequestedBytes": 480591
+          },
+          "min": 0.048,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.049,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain": {
+          "fitted": true,
+          "median": 2.312,
+          "memory": {
+            "allocations": 37,
+            "deltaKiB": 957.779,
+            "peakRequestedBytes": 980766
+          },
+          "min": 2.28,
+          "observation": "Criterion batch mean per projection",
+          "p95": 2.358,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "x-plain-thread": {
+          "fitted": false,
+          "median": 11.505,
+          "memory": {
+            "allocations": 9548,
+            "deltaKiB": 2379.947,
+            "peakRequestedBytes": 2437066
+          },
+          "min": 11.437,
+          "observation": "Criterion batch mean per projection",
+          "p95": 11.598,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        },
+        "youtube-plain": {
+          "fitted": true,
+          "median": 0.804,
+          "memory": {
+            "allocations": 74,
+            "deltaKiB": 1596.573,
+            "peakRequestedBytes": 1634891
+          },
+          "min": 0.792,
+          "observation": "Criterion batch mean per projection",
+          "p95": 0.818,
+          "p95Index": 19,
+          "p95IsMax": true,
+          "samples": 20,
+          "unit": "ms"
+        }
+      },
+      "scaling": {
+        "exponent": 1.14,
+        "fullMs": 3.896,
+        "halfMs": 1.774,
+        "halfOutcome": "accepted",
+        "halfUnits": 131057
+      },
+      "serialize": {
+        "bytes": 480015,
+        "median": 5.052,
+        "memory": {
+          "allocations": 59,
+          "deltaKiB": 2417.426,
+          "peakRequestedBytes": 2475444
+        },
+        "min": 4.971,
+        "observation": "Criterion batch mean per serialization",
+        "p95": 5.184,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "units": 262114
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "units",
+      "memory": {
+        "allocations": 50,
+        "deltaKiB": 769.064,
+        "outcome": "accepted",
+        "peakRequestedBytes": 787522
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.626,
+        "min": 1.618,
+        "observation": "Criterion batch mean per parse",
+        "p95": 1.654,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.96,
+        "fullMs": 1.576,
+        "halfMs": 0.809,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262144
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "inline-depth",
+      "memory": {
+        "allocations": 119157,
+        "deltaKiB": 11325.492,
+        "outcome": "accepted",
+        "peakRequestedBytes": 11597304
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 8.204,
+        "min": 8.133,
+        "observation": "Criterion batch mean per parse",
+        "p95": 8.403,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.07,
+        "fullMs": 8.164,
+        "halfMs": 3.888,
+        "halfOutcome": "accepted",
+        "halfUnits": 33500
+      },
+      "units": 67000
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-text",
+      "memory": {
+        "allocations": 49408,
+        "deltaKiB": 9825.076,
+        "outcome": "accepted",
+        "peakRequestedBytes": 10060878
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.185,
+        "min": 7.095,
+        "observation": "Criterion batch mean per parse",
+        "p95": 7.207,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 7.042,
+        "halfMs": 3.573,
+        "halfOutcome": "accepted",
+        "halfUnits": 16382
+      },
+      "units": 32766
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-blank",
+      "memory": {
+        "allocations": 90251,
+        "deltaKiB": 8024.864,
+        "outcome": "accepted",
+        "peakRequestedBytes": 8217461
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.512,
+        "min": 6.42,
+        "observation": "Criterion batch mean per parse",
+        "p95": 6.541,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 6.394,
+        "halfMs": 3.189,
+        "halfOutcome": "accepted",
+        "halfUnits": 12285
+      },
+      "units": 24573
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "lines-heading",
+      "memory": {
+        "allocations": 131218,
+        "deltaKiB": 21376.418,
+        "outcome": "accepted",
+        "peakRequestedBytes": 21889452
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 11.156,
+        "min": 10.896,
+        "observation": "Criterion batch mean per parse",
+        "p95": 11.381,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.08,
+        "fullMs": 10.735,
+        "halfMs": 5.071,
+        "halfOutcome": "accepted",
+        "halfUnits": 32764
+      },
+      "units": 65532
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "hard-breaks",
+      "memory": {
+        "allocations": 7398,
+        "deltaKiB": 808.974,
+        "outcome": "accepted",
+        "peakRequestedBytes": 828389
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.641,
+        "min": 0.628,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.643,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 0.628,
+        "halfMs": 0.316,
+        "halfOutcome": "accepted",
+        "halfUnits": 2045
+      },
+      "units": 4093
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "emphasis-delimiters",
+      "memory": {
+        "allocations": 1936,
+        "deltaKiB": 409.586,
+        "outcome": "accepted",
+        "peakRequestedBytes": 419416
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.792,
+        "min": 4.622,
+        "observation": "Criterion batch mean per parse",
+        "p95": 4.874,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 4.73,
+        "halfMs": 2.28,
+        "halfOutcome": "accepted",
+        "halfUnits": 63042
+      },
+      "units": 129086
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-starts",
+      "memory": {
+        "allocations": 40664,
+        "deltaKiB": 2281.949,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2336716
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.843,
+        "min": 4.759,
+        "observation": "Criterion batch mean per parse",
+        "p95": 4.859,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 4.727,
+        "halfMs": 2.368,
+        "halfOutcome": "accepted",
+        "halfUnits": 60010
+      },
+      "units": 120020
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "escapes",
+      "memory": {
+        "allocations": 24719,
+        "deltaKiB": 2124.812,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2175807
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.299,
+        "min": 1.276,
+        "observation": "Criterion batch mean per parse",
+        "p95": 1.31,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 1.27,
+        "halfMs": 0.638,
+        "halfOutcome": "accepted",
+        "halfUnits": 6141
+      },
+      "units": 12285
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "list-items",
+      "memory": {
+        "allocations": 123044,
+        "deltaKiB": 11072.582,
+        "outcome": "accepted",
+        "peakRequestedBytes": 11338324
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.032,
+        "min": 9.856,
+        "observation": "Criterion batch mean per parse",
+        "p95": 10.138,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 9.921,
+        "halfMs": 4.855,
+        "halfOutcome": "accepted",
+        "halfUnits": 16380
+      },
+      "units": 32764
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "container-depth",
+      "memory": {
+        "allocations": 6330,
+        "deltaKiB": 29120.75,
+        "outcome": "accepted",
+        "peakRequestedBytes": 29819648
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 10.548,
+        "min": 10.246,
+        "observation": "Criterion batch mean per parse",
+        "p95": 10.736,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.13,
+        "fullMs": 10.718,
+        "halfMs": 4.893,
+        "halfOutcome": "accepted",
+        "halfUnits": 64000
+      },
+      "units": 128000
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "table-cells",
+      "memory": {
+        "allocations": 59587,
+        "deltaKiB": 7418.773,
+        "outcome": "accepted",
+        "peakRequestedBytes": 7596824
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.108,
+        "min": 4.035,
+        "observation": "Criterion batch mean per parse",
+        "p95": 4.137,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.04,
+        "fullMs": 4.102,
+        "halfMs": 1.997,
+        "halfOutcome": "accepted",
+        "halfUnits": 13524
+      },
+      "units": 27024
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "paired-highlight",
+      "memory": {
+        "allocations": 11390,
+        "deltaKiB": 1278.023,
+        "outcome": "accepted",
+        "peakRequestedBytes": 1308696
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.75,
+        "min": 0.734,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.757,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.94,
+        "fullMs": 0.741,
+        "halfMs": 0.386,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "paired-spoiler",
+      "memory": {
+        "allocations": 11390,
+        "deltaKiB": 1278.023,
+        "outcome": "accepted",
+        "peakRequestedBytes": 1308696
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.753,
+        "min": 0.739,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.756,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 0.74,
+        "halfMs": 0.374,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "math-literals",
+      "memory": {
+        "allocations": 4172,
+        "deltaKiB": 546.568,
+        "outcome": "accepted",
+        "peakRequestedBytes": 559686
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.302,
+        "min": 0.295,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.306,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 0.298,
+        "halfMs": 0.15,
+        "halfOutcome": "accepted",
+        "halfUnits": 3066
+      },
+      "units": 6138
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-ends",
+      "memory": {
+        "allocations": 49,
+        "deltaKiB": 3.176,
+        "outcome": "accepted",
+        "peakRequestedBytes": 3252
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 0.005,
+        "min": 0.005,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.005,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.6,
+        "fullMs": 0.005,
+        "halfMs": 0.003,
+        "halfOutcome": "accepted",
+        "halfUnits": 256
+      },
+      "units": 512
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "escaped-code-ticks",
+      "memory": {
+        "allocations": 24732,
+        "deltaKiB": 2140.815,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2192195
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.647,
+        "min": 1.615,
+        "observation": "Criterion batch mean per parse",
+        "p95": 1.661,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.99,
+        "fullMs": 1.594,
+        "halfMs": 0.803,
+        "halfOutcome": "accepted",
+        "halfUnits": 8192
+      },
+      "units": 16384
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "quote-paragraphs",
+      "memory": {
+        "allocations": 123044,
+        "deltaKiB": 13544.331,
+        "outcome": "accepted",
+        "peakRequestedBytes": 13869395
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 8.988,
+        "min": 8.813,
+        "observation": "Criterion batch mean per parse",
+        "p95": 9.101,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 8.923,
+        "halfMs": 4.376,
+        "halfOutcome": "accepted",
+        "halfUnits": 20475
+      },
+      "units": 40955
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "setext-headings",
+      "memory": {
+        "allocations": 139412,
+        "deltaKiB": 12128.582,
+        "outcome": "accepted",
+        "peakRequestedBytes": 12419668
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 9.553,
+        "min": 9.384,
+        "observation": "Criterion batch mean per parse",
+        "p95": 9.592,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 9.454,
+        "halfMs": 4.664,
+        "halfOutcome": "accepted",
+        "halfUnits": 16380
+      },
+      "units": 32764
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "nested-list-items",
+      "memory": {
+        "allocations": 135373,
+        "deltaKiB": 12808.414,
+        "outcome": "accepted",
+        "peakRequestedBytes": 13115816
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 11.482,
+        "min": 11.271,
+        "observation": "Criterion batch mean per parse",
+        "p95": 11.583,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.05,
+        "fullMs": 11.354,
+        "halfMs": 5.494,
+        "halfOutcome": "accepted",
+        "halfUnits": 20480
+      },
+      "units": 40960
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "html-block-opens",
+      "memory": {
+        "allocations": 49329,
+        "deltaKiB": 9064.667,
+        "outcome": "accepted",
+        "peakRequestedBytes": 9282219
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.377,
+        "min": 4.291,
+        "observation": "Criterion batch mean per parse",
+        "p95": 4.402,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 4.333,
+        "halfMs": 2.171,
+        "halfOutcome": "accepted",
+        "halfUnits": 20475
+      },
+      "units": 40955
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "media-directive-line",
+      "memory": {
+        "allocations": 35064,
+        "deltaKiB": 7432.965,
+        "outcome": "accepted",
+        "peakRequestedBytes": 7611356
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 4.529,
+        "min": 4.434,
+        "observation": "Criterion batch mean per parse",
+        "p95": 4.593,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 4.424,
+        "halfMs": 2.247,
+        "halfOutcome": "accepted",
+        "halfUnits": 131070
+      },
+      "units": 262140
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "time-label-opens",
+      "memory": {
+        "allocations": 28815,
+        "deltaKiB": 5956.606,
+        "outcome": "accepted",
+        "peakRequestedBytes": 6099565
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 9.395,
+        "min": 9.291,
+        "observation": "Criterion batch mean per parse",
+        "p95": 9.514,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 9.46,
+        "halfMs": 4.706,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262144
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "definition-references",
+      "memory": {
+        "allocations": 487799,
+        "deltaKiB": 46486.388,
+        "outcome": "accepted",
+        "peakRequestedBytes": 47602061
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 40.967,
+        "min": 39.92,
+        "observation": "Criterion batch mean per parse",
+        "p95": 41.542,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.03,
+        "fullMs": 41.062,
+        "halfMs": 20.11,
+        "halfOutcome": "accepted",
+        "halfUnits": 130467
+      },
+      "units": 260933
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "footnote-references",
+      "memory": {
+        "allocations": 481984,
+        "deltaKiB": 36518.36,
+        "outcome": "accepted",
+        "peakRequestedBytes": 37394801
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 36.591,
+        "min": 35.829,
+        "observation": "Criterion batch mean per parse",
+        "p95": 36.909,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.06,
+        "fullMs": 36.974,
+        "halfMs": 17.706,
+        "halfOutcome": "accepted",
+        "halfUnits": 130653
+      },
+      "units": 261305
+    },
+    {
+      "documents": 1,
+      "group": "budget",
+      "id": "label-normalization",
+      "memory": {
+        "allocations": 337,
+        "deltaKiB": 768.967,
+        "outcome": "accepted",
+        "peakRequestedBytes": 787422
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.733,
+        "min": 1.709,
+        "observation": "Criterion batch mean per parse",
+        "p95": 1.745,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.89,
+        "fullMs": 1.682,
+        "halfMs": 0.908,
+        "halfOutcome": "accepted",
+        "halfUnits": 131054
+      },
+      "units": 262110
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-comment-opens",
+      "memory": {
+        "allocations": 64,
+        "deltaKiB": 4162.459,
+        "outcome": "accepted",
+        "peakRequestedBytes": 4262358
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.599,
+        "min": 2.572,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.602,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 2.523,
+        "halfMs": 1.243,
+        "halfOutcome": "accepted",
+        "halfUnits": 32770
+      },
+      "units": 65538
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-instruction-opens",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2114.456,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2165203
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.362,
+        "min": 2.346,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.369,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 2.306,
+        "halfMs": 1.152,
+        "halfOutcome": "accepted",
+        "halfUnits": 32769
+      },
+      "units": 65535
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "html-comment-tags",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2114.461,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2165208
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.183,
+        "min": 2.152,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.215,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 2.129,
+        "halfMs": 1.063,
+        "halfOutcome": "accepted",
+        "halfUnits": 32770
+      },
+      "units": 65540
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "code-tick-ramp",
+      "memory": {
+        "allocations": 67,
+        "deltaKiB": 369.475,
+        "outcome": "accepted",
+        "peakRequestedBytes": 378342
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.517,
+        "min": 2.49,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.538,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 2.477,
+        "halfMs": 0.644,
+        "halfOutcome": "accepted",
+        "halfUnits": 31625
+      },
+      "units": 125750
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "http-run",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2178.457,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2230740
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.024,
+        "min": 2.019,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.048,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.055,
+        "halfMs": 1.02,
+        "halfOutcome": "accepted",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "scheme-separator-run",
+      "memory": {
+        "allocations": 63,
+        "deltaKiB": 2146.457,
+        "outcome": "accepted",
+        "peakRequestedBytes": 2197972
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.284,
+        "min": 2.269,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.34,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.01,
+        "fullMs": 2.258,
+        "halfMs": 1.119,
+        "halfOutcome": "accepted",
+        "halfUnits": 49152
+      },
+      "units": 98304
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "www-run",
+      "memory": {
+        "allocations": 64,
+        "deltaKiB": 257.638,
+        "outcome": "accepted",
+        "peakRequestedBytes": 263821
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 2.07,
+        "min": 2.063,
+        "observation": "Criterion batch mean per parse",
+        "p95": 2.1,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 2.056,
+        "halfMs": 1.014,
+        "halfOutcome": "accepted",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "autolink-trail-path",
+      "memory": {
+        "allocations": 60,
+        "deltaKiB": 512.813,
+        "outcome": "accepted",
+        "peakRequestedBytes": 525120
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.628,
+        "min": 5.562,
+        "observation": "Criterion batch mean per parse",
+        "p95": 5.678,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 5.514,
+        "halfMs": 2.763,
+        "halfOutcome": "accepted",
+        "halfUnits": 131012
+      },
+      "units": 262012
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "autolink-trail-domain",
+      "memory": {
+        "allocations": 59,
+        "deltaKiB": 512.807,
+        "outcome": "accepted",
+        "peakRequestedBytes": 525114
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 5.642,
+        "min": 5.569,
+        "observation": "Criterion batch mean per parse",
+        "p95": 5.66,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.0,
+        "fullMs": 5.527,
+        "halfMs": 2.772,
+        "halfOutcome": "accepted",
+        "halfUnits": 131006
+      },
+      "units": 262006
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "rich-captions",
+      "memory": {
+        "allocations": 52635,
+        "deltaKiB": 7565.259,
+        "outcome": "accepted",
+        "peakRequestedBytes": 7746825
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.09,
+        "min": 6.021,
+        "observation": "Criterion batch mean per parse",
+        "p95": 6.137,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.02,
+        "fullMs": 6.047,
+        "halfMs": 2.99,
+        "halfOutcome": "accepted",
+        "halfUnits": 130692
+      },
+      "units": 261401
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-parens",
+      "memory": {
+        "allocations": 52,
+        "deltaKiB": 768.728,
+        "outcome": "accepted",
+        "peakRequestedBytes": 787177
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 1.618,
+        "min": 1.615,
+        "observation": "Criterion batch mean per parse",
+        "p95": 1.623,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.98,
+        "fullMs": 1.584,
+        "halfMs": 0.804,
+        "halfOutcome": "accepted",
+        "halfUnits": 131015
+      },
+      "units": 262015
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "entity-cap",
+      "memory": {
+        "allocations": 738199,
+        "deltaKiB": 68817.928,
+        "outcome": "accepted",
+        "peakRequestedBytes": 70469558
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 70.211,
+        "min": 69.523,
+        "observation": "Criterion batch mean per parse",
+        "p95": 70.578,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.04,
+        "fullMs": 70.466,
+        "halfMs": 34.374,
+        "halfOutcome": "accepted",
+        "halfUnits": 130726
+      },
+      "units": 261452
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-tags",
+      "memory": {
+        "allocations": 26308,
+        "deltaKiB": 14437.613,
+        "outcome": "accepted",
+        "peakRequestedBytes": 14784116
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 7.083,
+        "min": 7.008,
+        "observation": "Criterion batch mean per parse",
+        "p95": 7.134,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.07,
+        "fullMs": 6.947,
+        "halfMs": 3.315,
+        "halfOutcome": "accepted",
+        "halfUnits": 131000
+      },
+      "units": 262000
+    },
+    {
+      "documents": 1,
+      "group": "unbounded",
+      "id": "bluesky-mentions",
+      "memory": {
+        "allocations": 22890,
+        "deltaKiB": 13756.677,
+        "outcome": "accepted",
+        "peakRequestedBytes": 14086837
+      },
+      "outcome": "accepted",
+      "parse": {
+        "median": 6.424,
+        "min": 6.402,
+        "observation": "Criterion batch mean per parse",
+        "p95": 6.457,
+        "p95Index": 9,
+        "p95IsMax": true,
+        "samples": 10,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 1.09,
+        "fullMs": 6.405,
+        "halfMs": 3.016,
+        "halfOutcome": "accepted",
+        "halfUnits": 130985
+      },
+      "units": 261993
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-lines",
+      "memory": {
+        "allocations": 18,
+        "deltaKiB": 640.0,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 655360
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.306,
+        "min": 0.306,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.308,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.93,
+        "fullMs": 0.305,
+        "halfMs": 0.16,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 65536
+      },
+      "units": 131072
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-empty-items",
+      "memory": {
+        "allocations": 17,
+        "deltaKiB": 341.332,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 349524
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.209,
+        "min": 0.209,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.211,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.9,
+        "fullMs": 0.208,
+        "halfMs": 0.112,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 43690
+      },
+      "units": 87380
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-delimiters",
+      "memory": {
+        "allocations": 61,
+        "deltaKiB": 463.402,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 474524
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.595,
+        "min": 0.592,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.597,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": 0.85,
+        "fullMs": 0.587,
+        "halfMs": 0.326,
+        "halfOutcome": "MARKDOWN_TOO_COMPLEX",
+        "halfUnits": 60000
+      },
+      "units": 120000
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-label-ends",
+      "memory": {
+        "allocations": 37,
+        "deltaKiB": 3.178,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 3254
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.004,
+        "min": 0.004,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.004,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.004,
+        "halfMs": 0.003,
+        "halfOutcome": "accepted",
+        "halfUnits": 256
+      },
+      "units": 514
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-units",
+      "memory": {
+        "allocations": 0,
+        "deltaKiB": 0.0,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 0
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.204,
+        "min": 0.203,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.21,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.202,
+        "halfMs": 0.81,
+        "halfOutcome": "accepted",
+        "halfUnits": 131072
+      },
+      "units": 262146
+    },
+    {
+      "documents": 1,
+      "group": "reject",
+      "id": "reject-inline-depth",
+      "memory": {
+        "allocations": 92,
+        "deltaKiB": 18.228,
+        "outcome": "MARKDOWN_TOO_COMPLEX",
+        "peakRequestedBytes": 18665
+      },
+      "outcome": "MARKDOWN_TOO_COMPLEX",
+      "parse": {
+        "median": 0.005,
+        "min": 0.005,
+        "observation": "Criterion batch mean per parse",
+        "p95": 0.005,
+        "p95Index": 95,
+        "p95IsMax": false,
+        "samples": 100,
+        "unit": "ms"
+      },
+      "scaling": {
+        "exponent": null,
+        "fullMs": 0.005,
+        "halfMs": 0.005,
+        "halfOutcome": "accepted",
+        "halfUnits": 33
+      },
+      "units": 69
+    }
+  ],
+  "targets": [
+    "x-plain",
+    "mastodon-plain",
+    "linkedin-plain",
+    "facebook-plain",
+    "instagram-plain",
+    "vk-plain",
+    "youtube-plain",
+    "tiktok-plain",
+    "slack-plain",
+    "bluesky-entities",
+    "threads-entities",
+    "telegram-entities",
+    "telegram-html",
+    "telegram-html-rich",
+    "max-html",
+    "discord-markdown",
+    "slack-markdown",
+    "discord-blocks",
+    "slack-blocks",
+    "tiktok-plain-photo",
+    "x-plain-thread",
+    "mastodon-plain-thread",
+    "bluesky-entities-thread",
+    "threads-entities-thread",
+    "telegram-html-thread",
+    "max-html-thread",
+    "discord-markdown-thread",
+    "slack-markdown-thread"
+  ]
+}
