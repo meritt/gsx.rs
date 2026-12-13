@@ -33,25 +33,112 @@ func quoted(_ text: String) -> String {
     return out + "\""
 }
 
-func timeFormats(_ nodes: [GSX.Node]) -> [String?] {
-    nodes.flatMap { node -> [String?] in
-        var own: [String?] = []
-        if case .datetime(_, _, let format) = node.kind { own = [format?.rawValue] }
-        return own + timeFormats(node.children)
+typealias Object = [String: Any]
+
+func wire(_ json: String, _ key: String) throws -> Object {
+    let root = try JSONSerialization.jsonObject(with: Data(json.utf8))
+    guard let object = (root as? Object)?[key] as? Object else { fatalError("missing \(key) in \(json)") }
+    return object
+}
+
+func check<T: Equatable>(_ value: T?, _ raw: Any?, nullable: Bool = false, line: Int = #line) {
+    if let value {
+        if let expected = raw as? T, value == expected { return }
+    } else if nullable ? raw is NSNull : raw == nil {
+        return
+    }
+    fatalError("line \(line): decoded \(String(describing: value)), expected \(String(describing: raw))")
+}
+
+func pairs<T>(_ values: [T]?, _ raw: Any?, line: Int = #line) -> Zip2Sequence<[T], [Object]> {
+    if values == nil && raw == nil { return zip([], []) }
+    guard let values, let rows = raw as? [Object], values.count == rows.count else {
+        fatalError("line \(line): decoded array differs from \(String(describing: raw))")
+    }
+    return zip(values, rows)
+}
+
+func bounds(_ range: Range<Int>) -> [Int] {
+    [range.lowerBound, range.upperBound]
+}
+
+func checkNodes(_ nodes: [GSX.Node]?, _ raw: Any?) {
+    for (node, row) in pairs(nodes, raw) {
+        check(bounds(node.range), row["range"])
+        check(node.gapBefore, row["gapBefore"])
+        if case .datetime(_, _, let format) = node.kind {
+            check("datetime", row["type"])
+            check(format?.rawValue, row["format"], nullable: true)
+        } else if row["type"] as? String == "datetime" {
+            fatalError("lost datetime at \(node.range)")
+        }
+        checkNodes(node.children.isEmpty ? nil : node.children, row["children"])
     }
 }
 
-func wireTimeFormats(_ nodes: [Any]) -> [String?] {
-    nodes.flatMap { item -> [String?] in
-        guard let node = item as? [String: Any] else { return [] }
-        let own: [String?] = node["type"] as? String == "datetime" ? [node["format"] as? String] : []
-        return own + wireTimeFormats(node["children"] as? [Any] ?? [])
+func checkDiagnostics(_ diagnostics: [GSX.Diagnostic], _ raw: Object) {
+    for (diagnostic, row) in pairs(diagnostics, raw["diagnostics"]) {
+        check(bounds(diagnostic.range), row["range"])
     }
 }
 
-func wire(_ json: String, _ key: String) -> [String: Any] {
-    let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-    return object?[key] as? [String: Any] ?? [:]
+func checkPost(_ fields: [GSX.Field], _ measurements: [GSX.Measurement], _ items: [GSX.Attachment]?, _ raw: Object) {
+    for (field, row) in pairs(fields, raw["fields"]) {
+        check(field.links.map(bounds), row["links"])
+        for (entity, entry) in pairs(field.entities, row["entities"]) {
+            check(bounds(entity.range), entry["range"])
+            check(entity.value, entry["value"], nullable: true)
+            check(entity.format?.rawValue, entry["format"])
+        }
+    }
+    for (measurement, row) in pairs(measurements, raw["measurements"]) {
+        check(measurement.block, row["block"])
+        check(measurement.item, row["item"])
+        check(measurement.maximum, row["maximum"], nullable: true)
+    }
+    for (item, row) in pairs(items, raw["items"]) {
+        check(item.reference, row["reference"])
+        check(item.alt, row["alt"], nullable: true)
+    }
+}
+
+func checkProjection(_ projection: GSX.Projection, _ raw: Object) {
+    checkDiagnostics(projection.diagnostics, raw)
+    checkPost(projection.fields, projection.measurements, projection.items, raw)
+    for (part, row) in pairs(projection.parts, raw["parts"]) {
+        check(bounds(part.range), row["range"])
+        check(part.boundary?.rawValue, row["boundary"], nullable: true)
+        checkPost(part.fields, part.measurements, part.items, row)
+    }
+    for (change, row) in pairs(projection.changes, raw["changes"]) {
+        check(change.field.rawValue, row["field"])
+        check(change.code, row["code"], nullable: true)
+        check(change.range.map(bounds), row["range"], nullable: true)
+        check(change.block, row["block"])
+        check(change.item, row["item"])
+        if let cut = change.truncated {
+            guard let truncated = row["truncated"] as? Object else { fatalError("unexpected truncation: \(cut)") }
+            check(cut.unit.rawValue, truncated["unit"])
+            check(cut.maximum, truncated["maximum"])
+            check(cut.value, truncated["value"])
+            check(cut.exact, truncated["exact"])
+        } else if !(row["truncated"] is NSNull) {
+            fatalError("lost truncation: \(row)")
+        }
+    }
+}
+
+func checkError(_ error: GSX.ParseError, _ json: String) throws {
+    let raw = try wire(json, "error")
+    check(error.code.rawValue, raw["code"])
+    check(error.range.map(bounds), raw["range"], nullable: true)
+    guard let details = raw["details"] as? Object else { fatalError("missing details in \(json)") }
+    check(error.details.scheme?.rawValue, details["scheme"])
+    check(error.details.id, details["id"])
+    check(error.details.index, details["index"])
+    check(error.details.limit?.rawValue, details["limit"])
+    check(error.details.maximum, details["maximum"])
+    check(error.details.codePoint, details["codePoint"])
 }
 
 func array<T>(_ items: [T], _ each: (T) -> String) -> String {
@@ -99,7 +186,27 @@ func listing() throws -> String {
 }
 
 let targets = try GSX.targets
-guard targets.contains(where: { $0.name == "x-plain" }) else { fatalError("targets: \(targets)") }
+guard let target = targets.first(where: { $0.name == "x-plain" }) else { fatalError("targets: \(targets)") }
+
+guard let media = target.features.first(where: { $0.feature == .media }),
+    let duplicate = media.conditions.first(where: { $0.when == .duplicate }), duplicate.kind == .omitted
+else { fatalError("missing duplicate media warning") }
+let item = GSX.MediaFact(id: "a", format: .image)
+let repeated = try GSX.project("Trip", target: target.name, facts: GSX.Facts(items: [item, item]))
+guard repeated.changes.contains(where: {
+    $0.feature == media.feature && $0.kind == duplicate.kind && $0.reason == duplicate.reason
+}) else { fatalError("duplicate media warning differs from the catalog") }
+
+let decoder = JSONDecoder()
+func condition(_ when: String) throws -> GSX.Rule.Condition {
+    let data = Data(#"{"when":"\#(when)","class":"omitted","reason":"editor_local"}"#.utf8)
+    return try decoder.decode(GSX.Rule.Condition.self, from: data)
+}
+guard try condition("duplicate").reason == "editor_local" else { fatalError("lost custom reason") }
+do {
+    _ = try condition("future_condition")
+    fatalError("accepted unknown condition")
+} catch DecodingError.dataCorrupted(let context) where context.codingPath.last?.stringValue == "when" {}
 
 do {
     let items = [GSX.MediaFact(id: #"x"/><img src="media:evil"#, format: .image)]
@@ -161,7 +268,6 @@ func emit(_ value: String) throws {
     try output.write(contentsOf: Data((value + "\n").utf8))
 }
 
-let decoder = JSONDecoder()
 for file in arguments.dropFirst() {
     try records(in: file) { line in
         let header = try decoder.decode(CaseHeader.self, from: line)
@@ -191,25 +297,21 @@ for file in arguments.dropFirst() {
         do {
             if let target = input.target {
                 let projection = try GSX.project(input.markdown, target: target, facts: facts, media: media)
-                guard json.hasPrefix(#"{"projection":"#) else { fatalError("project returned a projection for \(json)") }
+                try checkProjection(projection, wire(json, "projection"))
                 guard projection.diagnostics == (try GSX.parse(input.markdown, media: media)).diagnostics else {
                     fatalError("project diagnostics differ from parse for \(json)")
                 }
-                let fields = wire(json, "projection")["fields"] as? [[String: Any]] ?? []
-                let formats = fields.flatMap { ($0["entities"] as? [[String: Any]] ?? []).map { $0["format"] as? String } }
-                guard projection.fields.flatMap({ $0.entities.map { $0.format?.rawValue } }) == formats else {
-                    fatalError("entity formats differ for \(json)")
-                }
             } else {
                 let document = try GSX.parse(input.markdown, media: media)
-                guard json.hasPrefix(#"{"document":"#) else { fatalError("parse returned a document for \(json)") }
-                let children = wire(json, "document")["children"] as? [Any] ?? []
-                guard timeFormats(document.children) == wireTimeFormats(children) else {
-                    fatalError("datetime formats differ for \(json)")
+                let raw = try wire(json, "document")
+                checkDiagnostics(document.diagnostics, raw)
+                checkNodes(document.children, raw["children"])
+                for (marker, row) in pairs(document.markers, raw["markers"]) {
+                    check(bounds(marker.range), row["range"])
                 }
             }
         } catch let error as GSX.ParseError {
-            guard json.hasPrefix(#"{"error":{"code":"\#(error.code.rawValue)""#) else { fatalError("\(error) for \(json)") }
+            try checkError(error, json)
         }
         try emit(json)
         if input.target == nil {
@@ -220,9 +322,7 @@ for file in arguments.dropFirst() {
                 let wire = try JSONDecoder().decode([String: String].self, from: Data(serialized.utf8))
                 guard wire["serialized"] == typed else { fatalError("serialize differs for \(serialized)") }
             } catch let error as GSX.ParseError {
-                guard serialized.hasPrefix(#"{"error":{"code":"\#(error.code.rawValue)""#) else {
-                    fatalError("\(error) for \(serialized)")
-                }
+                try checkError(error, serialized)
             }
             try emit(serialized)
         }

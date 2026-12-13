@@ -11,6 +11,8 @@ thread_local! {
 
 const UNITS: u32 = Limit::DocumentUnits.maximum();
 const CAPACITY: usize = 3 * UNITS as usize;
+const ITEMS_LISTED: u32 = 1;
+const VALIDATE_ONLY: u32 = 2;
 
 #[wasm_bindgen]
 pub fn input(capacity: f64) -> Result<*mut u8, JsError> {
@@ -94,7 +96,7 @@ pub fn project(
     spoiler_text: Option<String>,
     overflow: u8,
     entities_allowed: bool,
-    listed: bool,
+    projection_flags: u32,
     item_ids: Vec<String>,
     item_formats: Vec<u8>,
     item_alts: Vec<JsValue>,
@@ -105,6 +107,7 @@ pub fn project(
     if item_formats.len() != n || item_alts.len() != n || item_flags.len() != n {
         return Err(JsError::new("media fact arrays differ in length"));
     }
+    let listed = projection_flags & ITEMS_LISTED != 0;
     let count_items = if listed { n as u64 } else { 0 };
     let keep = listed && n <= FACT_MAX_ITEMS;
     let alts = if keep { strings(&item_alts) } else { Vec::new() };
@@ -160,7 +163,12 @@ pub fn project(
     }
     let covers = strings(&covers);
     let media = media(&ids, &covers)?;
-    text(len, |text| Ok(wire::project(text, &media, target, &facts)))
+    text(len, |text| {
+        if projection_flags & VALIDATE_ONLY != 0 {
+            return Ok(String::new());
+        }
+        Ok(wire::project(text, &media, target, &facts))
+    })
 }
 
 #[wasm_bindgen(js_name = refusedItems)]

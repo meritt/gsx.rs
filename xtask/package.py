@@ -148,6 +148,10 @@ def stage(product, tree, version, platform):
         info = tree / f"gsx-{version}.dist-info"
         for name, fields in wheel_headers(version, platform, licenses).items():
             (info / name).write_text("".join(f"{key}: {value}\n" for key, value in fields), encoding="utf-8")
+        module = tree / "gsx/__init__.py"
+        source = module.read_text(encoding="utf-8")
+        require(source.count('"@VERSION@"') == 1, "gsx/__init__.py needs one version marker")
+        module.write_text(source.replace('"@VERSION@"', json.dumps(version)), encoding="utf-8")
 
 
 def record_fields(data):

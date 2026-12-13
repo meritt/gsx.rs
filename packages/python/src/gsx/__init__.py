@@ -4,7 +4,35 @@ import ctypes
 import json
 import os
 from dataclasses import dataclass
-from typing import Iterable, Literal, NamedTuple, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Generic, Iterable, Literal, NamedTuple, NoReturn, Optional, Sequence, Tuple, TypeVar
+
+
+def _load(expected: str) -> tuple[ctypes.CDLL, str]:
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name in ("libgsx.dylib", "libgsx.so"):
+        path = os.path.join(here, name)
+        if os.path.exists(path):
+            lib = ctypes.CDLL(path)
+            lib.gsx_version.argtypes = []
+            lib.gsx_version.restype = ctypes.c_char_p
+            loaded = lib.gsx_version().decode()
+            if loaded != expected:
+                raise ImportError(f"gsx: native version mismatch: expected {expected}, loaded {loaded}")
+            return lib, loaded
+    raise ImportError("gsx: the native library is missing from " + here)
+
+
+try:
+    _lib, __version__ = _load("@VERSION@")
+except ImportError as error:
+    if not TYPE_CHECKING and "_lib" not in globals():
+        _message = str(error)
+
+        def __getattr__(name: str) -> NoReturn:
+            raise ImportError(_message)
+
+    raise
+
 
 __all__ = [
     "__version__",
@@ -247,15 +275,6 @@ When = Literal[
 ]
 
 
-def _load() -> ctypes.CDLL:
-    here = os.path.dirname(os.path.abspath(__file__))
-    for name in ("libgsx.dylib", "libgsx.so"):
-        path = os.path.join(here, name)
-        if os.path.exists(path):
-            return ctypes.CDLL(path)
-    raise ImportError("gsx: the native library is missing from " + here)
-
-
 class _Media(ctypes.Structure):
     _fields_ = [
         ("id", ctypes.c_char_p),
@@ -265,7 +284,6 @@ class _Media(ctypes.Structure):
     ]
 
 
-_lib = _load()
 _lib.gsx_parse.argtypes = [
     ctypes.c_char_p,
     ctypes.c_size_t,
@@ -284,8 +302,6 @@ _lib.gsx_error_message.argtypes = [ctypes.c_void_p]
 _lib.gsx_error_message.restype = ctypes.c_char_p
 _lib.gsx_error_free.argtypes = [ctypes.c_void_p]
 _lib.gsx_error_free.restype = None
-_lib.gsx_version.argtypes = []
-_lib.gsx_version.restype = ctypes.c_char_p
 _lib.gsx_is_media_id.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
 _lib.gsx_is_media_id.restype = ctypes.c_bool
 _lib.gsx_media_id_pattern.argtypes = []
@@ -294,7 +310,6 @@ for _bound in (_lib.gsx_media_id_max_bytes, _lib.gsx_media_group_min, _lib.gsx_m
     _bound.argtypes = []
     _bound.restype = ctypes.c_size_t
 
-__version__: str = _lib.gsx_version().decode()
 MEDIA_ID_MAX_BYTES: int = _lib.gsx_media_id_max_bytes()
 MEDIA_GROUP_MIN: int = _lib.gsx_media_group_min()
 MEDIA_GROUP_MAX: int = _lib.gsx_media_group_max()
@@ -522,8 +537,14 @@ class MediaFact:
     inline: bool = False
 
 
+if TYPE_CHECKING:
+    _Items = TypeVar("_Items", Sequence[MediaFact], Iterable[MediaFact], covariant=True, default=Sequence[MediaFact])
+else:
+    _Items = TypeVar("_Items", Sequence[MediaFact], Iterable[MediaFact], covariant=True)
+
+
 @dataclass(frozen=True, kw_only=True)
-class Facts:
+class Facts(Generic[_Items]):
     media: Optional[MediaKind] = None
     media_count: int = 0
     placement: Optional[Placement] = None
@@ -540,7 +561,7 @@ class Facts:
     overflow: Optional[Overflow] = None
     """What a body that does not fit becomes: "truncate" (the default) or "thread" where the target publishes threads."""
     entities_allowed: bool = False
-    items: Optional[Sequence[MediaFact]] = None
+    items: Optional[_Items] = None
 
 
 @dataclass(frozen=True)
@@ -830,7 +851,7 @@ def _fill_item(item: MediaFact, entry: Optional[_MediaFact], *, keep_malformed: 
     return None
 
 
-def _facts(facts: Facts) -> _Facts:
+def _facts(facts: Facts[Iterable[MediaFact]]) -> _Facts:
     if facts.media not in _KINDS:
         raise ValueError("facts.media must be 'image', 'video', 'gif', 'audio' or None")
     if facts.placement not in _PLACEMENTS:
@@ -886,7 +907,9 @@ def _facts(facts: Facts) -> _Facts:
     )
 
 
-def project_json(text: str, target: str, facts: Facts = Facts(), media: Iterable[Media] = ()) -> str:
+def project_json(
+    text: str, target: str, facts: Facts[Iterable[MediaFact]] = Facts(), media: Iterable[Media] = ()
+) -> str:
     data = _text(text)
     name = _utf8(target, "target")
     native = _facts(facts)
@@ -903,7 +926,9 @@ def _range(value: Optional[list]) -> Optional[Range]:
     return None if value is None else Range(*value)
 
 
-def project(text: str, target: str, facts: Facts = Facts(), media: Iterable[Media] = ()) -> Projection:
+def project(
+    text: str, target: str, facts: Facts[Iterable[MediaFact]] = Facts(), media: Iterable[Media] = ()
+) -> Projection:
     projection = _unwrap(project_json(text, target, facts, media), "projection")
     return Projection(
         fields=_fields(projection["fields"]),

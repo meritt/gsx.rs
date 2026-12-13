@@ -187,10 +187,23 @@ fn stage_wasm(dist: &Path, bindgen_out: &Path) -> Result {
     package_inventory("stage", "npm", dist, &version, "")
 }
 
+fn swift_version(package: &Path, version: &str, check: bool) -> Result {
+    let path = package.join("packages/swift/Sources/GSX/PackageVersion.swift");
+    let source = format!("extension GSX {{\n    static let packageVersion = \"{version}\"\n}}\n");
+    if check {
+        if read(&path)? != source {
+            return Err(format!("{} is stale: expected {version}", path.display()));
+        }
+        return Ok(());
+    }
+    write(&path, &source)
+}
+
 fn xcframework() -> Result {
     let _lock = lock_product("swift")?;
     let version = version()?;
-    build_xcframework(&version, &root().join("target/staging/xcframework"), &root().join("packages/swift"))
+    build_xcframework(&version, &root().join("target/staging/xcframework"), &root().join("packages/swift"))?;
+    swift_version(&root(), &version, false)
 }
 
 fn build_xcframework(version: &str, work: &Path, out: &Path) -> Result {
@@ -476,7 +489,7 @@ fn check_package(binding: &str, archive: &Path, replay: Option<&Replay>) -> Resu
     match (binding, replay) {
         ("npm", Some(replay)) => check_npm(archive, replay, NpmMode::Full),
         ("node", Some(replay)) => check_npm(archive, replay, NpmMode::NodeOnly),
-        ("swift", Some(replay)) => check_swift(archive, replay),
+        ("swift", Some(replay)) => check_swift(archive, replay, &version),
         ("python", Some(replay)) => check_python(archive, replay),
         _ => Ok(()),
     }
@@ -537,6 +550,7 @@ fn pin(check: bool, archive: Option<&Path>) -> Result {
         return Err(format!("Package.swift does not pin {url} ({checksum})"));
     }
     check_swift_target(&pinned, &url, &checksum)?;
+    swift_version(&root(), &version, check)?;
     if !check {
         write(&path, &pinned)?;
         println!("Package.swift pins {name} {checksum}");
@@ -712,7 +726,7 @@ fn check_npm(tgz: &Path, replay: &Replay, mode: NpmMode) -> Result {
     replay.consume(label, replay.command("node").arg("replay.mjs").current_dir(&consumer), &out, false)
 }
 
-fn check_swift(zip: &Path, replay: &Replay) -> Result {
+fn check_swift(zip: &Path, replay: &Replay, version: &str) -> Result {
     let root = root();
     let consumer = replay.dir.0.join("swift");
     fresh_dir(&consumer)?;
@@ -725,6 +739,7 @@ fn check_swift(zip: &Path, replay: &Replay) -> Result {
         .arg(&consumer)
         .arg(root.join("packages/swift/Replay/main.swift")))?;
     let package = consumer.join("gsx");
+    swift_version(&package, version, false)?;
     run(replay.command("swift").arg("test").arg("--package-path").arg(package))?;
     let app = consumer.join("app");
     let out = consumer.join("replay.jsonl");

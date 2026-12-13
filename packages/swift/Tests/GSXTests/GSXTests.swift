@@ -1,3 +1,4 @@
+import Foundation
 import GSX
 import Testing
 
@@ -72,6 +73,51 @@ import Testing
     }
     #expect(parts.dropLast().allSatisfy { $0.boundary == .paragraph })
     #expect(parts.last?.boundary == nil)
+}
+
+@Test func decodesMissingMediaFlags() throws {
+    let data = Data(#"{"items":[{"id":"a","format":"image"}]}"#.utf8)
+    let facts = try JSONDecoder().decode(GSX.Facts.self, from: data)
+    let item = try #require(facts.items?.first)
+    #expect(item == GSX.MediaFact(id: "a", format: .image))
+
+    let projection = try GSX.project("::media{id=\"a\"}", target: "discord-blocks", facts: facts, media: [GSX.Media(id: "a")])
+    guard case .file(let file) = projection.blocks?.first else { Issue.record("expected a file block"); return }
+    #expect(file.reference == "media:a" && !file.spoiler)
+}
+
+@Test func decodesExplicitMediaFlags() throws {
+    let data = Data(#"""
+        {"items":[
+            {"id":"a","format":"image","spoiler":true,"alt":"A cat"},
+            {"id":"b","format":"gif","inline":true,"alt":null},
+            {"id":"c","format":"video","spoiler":true,"inline":true},
+            {"id":"d","format":"audio","spoiler":false,"inline":false}
+        ]}
+        """#.utf8)
+    let facts = try JSONDecoder().decode(GSX.Facts.self, from: data)
+    #expect(facts.items == [
+        GSX.MediaFact(id: "a", format: .image, alt: "A cat", spoiler: true),
+        GSX.MediaFact(id: "b", format: .gif, inline: true),
+        GSX.MediaFact(id: "c", format: .video, spoiler: true, inline: true),
+        GSX.MediaFact(id: "d", format: .audio),
+    ])
+}
+
+@Test(arguments: ["spoiler", "inline"], ["null", "1", #""true""#])
+func rejectsInvalidMediaFlags(flag: String, value: String) throws {
+    let data = Data(#"{"items":[{"id":"a","format":"image","\#(flag)":\#(value)}]}"#.utf8)
+    let error = try #require(throws: DecodingError.self) { try JSONDecoder().decode(GSX.Facts.self, from: data) }
+    guard case .typeMismatch(let type, let context) = error else { Issue.record(error); return }
+    #expect(type is Bool.Type)
+    #expect(context.codingPath.last?.stringValue == flag)
+}
+
+@Test(arguments: [(#"{"format":"image"}"#, "id"), (#"{"id":"a"}"#, "format")])
+func requiresMediaIDAndFormat(json: String, missing: String) throws {
+    let error = try #require(throws: DecodingError.self) { try JSONDecoder().decode(GSX.MediaFact.self, from: Data(json.utf8)) }
+    guard case .keyNotFound(let key, _) = error else { Issue.record(error); return }
+    #expect(key.stringValue == missing)
 }
 
 @Test func laysOutBlocksWithMediaFacts() throws {
